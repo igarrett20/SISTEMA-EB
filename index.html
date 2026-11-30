@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://login.microsoftonline.com" crossorigin>
+<link rel="preconnect" href="https://graph.microsoft.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.30.0/lib/msal-browser.min.js">
 <title>Cronograma Wellness EB | Grupo Garrett</title>
 <link rel="icon" type="image/png" id="favicon" href="">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -610,6 +614,61 @@ function toast(m, ms = 3500) { const t = $('#toast'); t.textContent = m; t.class
 function openDrawer(html) { const d = $('#drawer'); d.innerHTML = html; d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); $('#scrim').classList.add('open'); }
 function closeDrawer() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').classList.remove('open'); V.f = null; }
 const drawerOpen = () => $('#drawer').classList.contains('open');
+
+/* ---------- velocidad: copia local de cada módulo, listas del sitio una sola vez y logos guardados en el navegador ---------- */
+const softRender = () => { if (V.busy || drawerOpen() || $('#sheet')?.classList.contains('open') || $('#modal')?.classList.contains('open') || document.activeElement?.closest?.('input,textarea,select')) return; render(); };
+const APP_CACHE_V = 1;
+const modCache = {
+  key: k => `eb-m:${k}:${lc(G.account?.username || '')}`,
+  save(k, data) { try { localStorage.setItem(this.key(k), JSON.stringify({ v: APP_CACHE_V, data })); } catch (e) { console.warn('Copia local', k, e); try { localStorage.removeItem(this.key(k)); } catch (x) {} } },
+  load(k) { try { const c = JSON.parse(localStorage.getItem(this.key(k)) || 'null'); return c && c.v === APP_CACHE_V ? c.data : null; } catch (e) { return null; } },
+  drop(k) { try { localStorage.removeItem(this.key(k)); } catch (e) {} }
+};
+let _siteLists = null;   // la lista de listas del sitio se pide una sola vez por visita
+const siteLists = () => _siteLists || (_siteLists = gx('GET', `/sites/${G.site}/lists?$select=id,displayName,name&$top=200`).then(j => j.value).catch(e => { _siteLists = null; throw e; }));
+const checkedOnce = k => { try { return localStorage.getItem(`eb-chk:${APP_VER}:${k}`) === '1'; } catch (e) { return false; } };
+const markChecked = k => { try { localStorage.setItem(`eb-chk:${APP_VER}:${k}`, '1'); } catch (e) {} };
+// Abre un módulo: muestra al instante la última copia guardada y actualiza por detrás
+async function swrOpen(M, key, pack, unpack) {
+  if (M.loading || M.bg) return;
+  M.err = '';
+  const c = !M.ready ? modCache.load(key) : null;
+  if (c) { try { unpack(c); M.ready = true; } catch (e) { console.warn('Copia local', key, e); } }
+  if (M.ready) M.bg = true; else M.loading = true;
+  softRender();
+  try { await M.load(); modCache.save(key, pack()); }
+  catch (e) {
+    if (e.message === 'redirect') return;
+    if (e.status === 404) modCache.drop(key);
+    if (M.bg) console.warn('No se pudo actualizar ' + key, e); else M.err = errMsg(e);
+  }
+  M.loading = false; M.bg = false; softRender();
+}
+function prefetchMods() {   // carga por detrás los módulos de la persona, para que abran al instante
+  if (V.mods.includes('onepage') || V.mods.includes('clientes')) OP.open();
+  if (V.mods.includes('cartera')) CT.open();
+}
+// Logos: se bajan una vez y quedan guardados en el navegador (se vuelven a bajar solo si cambian)
+const LOGO_MEM = {};
+async function logoBlob(cid) {
+  const lg = OP.logos[cid]; if (!lg) throw new Error('el cliente no tiene logo');
+  const key = `https://eb-logos.local/${cid}?v=${encodeURIComponent(lg.v || '')}`;
+  let cache = null; try { cache = window.caches ? await caches.open('eb-logos') : null; } catch (e) {}
+  if (cache) { const hit = await cache.match(key).catch(() => null); if (hit) return await hit.blob(); }
+  const r = await fetch(`https://graph.microsoft.com/v1.0/drives/${OP.drive}/items/${lg.id}/content`, { headers: { Authorization: 'Bearer ' + await token() } });
+  if (!r.ok) throw new GraphError(r.status, 'no se pudo leer el logo del cliente');
+  const b = await r.blob();
+  if (cache) { try { await cache.put(key, new Response(b, { headers: { 'Content-Type': b.type || 'image/png' } })); } catch (e) {} }
+  return b;
+}
+function logoUrl(cid) {
+  const lg = OP.logos[cid]; if (!lg) return Promise.resolve('');
+  const k = cid + '|' + lg.v;
+  if (!LOGO_MEM[k]) LOGO_MEM[k] = logoBlob(cid).then(b => URL.createObjectURL(b)).catch(e => { delete LOGO_MEM[k]; throw e; });
+  return LOGO_MEM[k];
+}
+function hydrateLogos() { document.querySelectorAll('img[data-logo]:not([src])').forEach(im => { im.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='); logoUrl(+im.dataset.logo).then(u => { if (u) im.src = u; }).catch(() => {}); }); }
+new MutationObserver(hydrateLogos).observe(document.body, { childList: true, subtree: true });
 function ask(title, text, okLabel = 'Confirmar', danger = false) {
   return new Promise(res => {
     const m = $('#modal');
@@ -681,7 +740,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '30/11/2026 a';
+const APP_VER = '30/11/2026 b';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -942,7 +1001,7 @@ function cliPanel(id) {
   const c = S.clients.find(x => x.id === id); if (!c) return;
   const ex = execs(), lg = OP.logos[c.id]; V.f = { cid: id };
   openDrawer(`<header><div><div class="small muted">Cliente</div><h2>${esc(c.nombre)}</h2></div><button class="lnk" data-act="close">Cerrar</button></header><div class="body"><p class="err" id="ferr"></p>
-   <div class="f"><span>Logo</span><div class="oplogo" id="c_logo" style="height:96px">${lg ? `<img src="${esc(lg.url)}" alt="">` : '<span class="muted small">Sin logo</span>'}</div>
+   <div class="f"><span>Logo</span><div class="oplogo" id="c_logo" style="height:96px">${lg ? `<img data-logo="${c.id}" alt="">` : '<span class="muted small">Sin logo</span>'}</div>
     ${OP.ready ? `<label class="btn sm" style="justify-self:start;cursor:pointer">${lg ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif,image/svg+xml,.svg" data-oplogo="${c.id}" hidden></label>
     <span class="small muted" style="font-weight:400">PNG, JPG, SVG o AVIF. Si viene todo en blanco, la página lo pasa a oscuro sola.</span>` : `<span class="small muted" style="font-weight:400">${OP.err ? 'No se pudieron cargar los logos: ' + esc(OP.err) : 'Cargando logos…'}</span>`}</div>
    <label class="f"><span>Nombre</span><input id="c_n" maxlength="120" value="${esc(c.nombre)}"><span class="small muted" style="font-weight:400">Si lo cambias, se actualiza en las asignaciones. Las actividades ya registradas guardan el nombre anterior.</span></label>
@@ -994,7 +1053,7 @@ function cliListHTML(p) {
   const q = lc(CP.q), man = canManageCli(), pick = p === 's' && CP.pick;
   const on = (pick ? allowedClients() : S.clients.filter(c => c.activo)).filter(c => lc(c.nombre).includes(q)), off = S.clients.filter(c => !c.activo && lc(c.nombre).includes(q));
   const adm = V.mod === 'clientes' && !pick;
-  const logo = c => OP.ready && !pick ? `<div class="oplogo">${OP.logos[c.id] ? `<img src="${esc(OP.logos[c.id].url)}" alt="">` : '<span class="muted small">Sin logo</span>'}</div>` : '';
+  const logo = c => OP.ready && !pick ? `<div class="oplogo">${OP.logos[c.id] ? `<img data-logo="${c.id}" alt="">` : '<span class="muted small">Sin logo</span>'}</div>` : '';
   const card = c => { const n = adm ? execCount(c.nombre) : cliCount(c.nombre); return `<div class="clicard ${pick && CP.sel === c.nombre ? 'on' : ''}" data-act="${pick ? 'cliPick' : adm ? 'cliPanel' : 'cliGo'}" data-n="${esc(c.nombre)}" data-id="${c.id}" role="button" tabindex="0">
     ${logo(c)}<strong>${esc(c.nombre)}</strong><span>${adm ? `${n} ejecutivo${n === 1 ? '' : 's'} lo ve${n === 1 ? '' : 'n'}` : `${n} actividad${n === 1 ? '' : 'es'}`}</span></div>`; };
   let h = `<p class="small muted" style="margin:0 0 8px">${on.length} cliente${on.length === 1 ? '' : 's'}${q ? (on.length === 1 ? ' encontrado' : ' encontrados') : ''}${!pick && !adm ? ' · toca uno para ver sus actividades' : ''}</p><div class="cligrid">`;
@@ -1055,7 +1114,7 @@ function viewMisCli() {
     const next = pend.filter(a => endOf(a) >= n).sort(byIni)[0];
     const ops = OP.items.filter(x => x.cliente === c.nombre && x.estado !== 'Retirado').sort((a, b) => b.periodo.localeCompare(a.periodo)), last = ops[0];
     const lg = OP.logos[c.id];
-    return `<div class="mccard"><div class="mclogo">${lg ? `<img src="${esc(lg.url)}" alt="${esc(c.nombre)}">` : `<span class="mcini">${esc(initials(c.nombre))}</span>`}</div>
+    return `<div class="mccard"><div class="mclogo">${lg ? `<img data-logo="${c.id}" alt="${esc(c.nombre)}">` : `<span class="mcini">${esc(initials(c.nombre))}</span>`}</div>
      <h3>${esc(c.nombre)}</h3>
      <div class="mcst"><div><b>${pend.length}</b><span>pendientes</span></div><div class="${late ? 'bad' : ''}"><b>${late}</b><span>vencidas</span></div><div><b>${ops.length}</b><span>one pages</span></div></div>
      <p class="small muted" style="margin:0">${next ? `Próximo: ${esc(next.title)} · ${fmtD(next.ini)}` : 'Sin actividades próximas'}${last ? `<br>Último one page: ${esc(cap(ymLong(last.periodo)))}` : ''}</p>
@@ -1202,19 +1261,22 @@ async function loadScript(src) { await new Promise((ok, ko) => { const s = docum
 
 /* ---------- conexión: listas propias del módulo ---------- */
 OP.connect = async function () {
-  if (OP.ready) return;
-  const lists = (await gx('GET', `/sites/${G.site}/lists?$select=id,displayName,name&$top=200`)).value;
+  if (OP.ready && OP.lp && OP.drive && (!V.admin || checkedOnce('op-cols'))) return;
+  const lists = await siteLists();
   const find = n => lists.find(x => lc(x.displayName) === lc(n) || lc(x.name) === lc(n));
   let l = find(OP_LISTS.op), created = [];
   if (!l) { l = await gxAdmin('POST', `/sites/${G.site}/lists`, { displayName: OP_LISTS.op, columns: Object.entries(OP_COLS).map(([n, d]) => ({ name: n, displayName: n, ...d })), list: { template: 'genericList' } }); created.push(OP_LISTS.op); }
   OP.lp = `/sites/${G.site}/lists/${l.id}`;
-  const have = new Set((await gx('GET', `${OP.lp}/columns?$select=name&$top=500`)).value.map(c => c.name));
-  for (const [n, d] of Object.entries(OP_COLS)) if (!have.has(n)) await gxAdmin('POST', `${OP.lp}/columns`, { name: n, displayName: n, ...d });
+  if (V.admin && !checkedOnce('op-cols')) {   // columnas: se revisan una vez por versión
+    const have = new Set((await gx('GET', `${OP.lp}/columns?$select=name&$top=500`)).value.map(c => c.name));
+    for (const [n, d] of Object.entries(OP_COLS)) if (!have.has(n)) await gxAdmin('POST', `${OP.lp}/columns`, { name: n, displayName: n, ...d });
+    markChecked('op-cols');
+  }
   let lib = find(OP_LISTS.logos);
   if (!lib) { lib = await gxAdmin('POST', `/sites/${G.site}/lists`, { displayName: OP_LISTS.logos, list: { template: 'documentLibrary' } }); created.push(OP_LISTS.logos); }
   OP.drive = (await gx('GET', `/sites/${G.site}/lists/${lib.id}/drive?$select=id`)).id;
   if (V.admin) for (const n of Object.values(OP_LISTS)) if (!localStorage.getItem('eb-ql:' + n)) { try { await spMerge(n, { OnQuickLaunch: true }); localStorage.setItem('eb-ql:' + n, '1'); } catch (e) { console.warn('Quick Launch', n, e); } }
-  if (created.length) toast('Se crearon: ' + created.join(', ') + '.');
+  if (created.length) { _siteLists = null; toast('Se crearon: ' + created.join(', ') + '.'); }
   OP.ready = true;
 };
 OP.load = async function () {
@@ -1226,11 +1288,7 @@ OP.load = async function () {
   (files.value || []).forEach(f => { const m = /^cliente-(\d+)\.png$/i.exec(f.name); if (m) OP.logos[+m[1]] = { id: f.id, url: f['@microsoft.graph.downloadUrl'], v: f.lastModifiedDateTime }; });
 };
 async function allItemsAt(lp) { let url = `${lp}/items?$expand=fields&$top=999`, out = []; while (url) { const j = await gx('GET', url); out = out.concat(j.value); url = j['@odata.nextLink'] || null; } return out; }
-OP.open = async function () {
-  OP.err = ''; OP.loading = true; render();
-  try { await OP.load(); } catch (e) { if (e.message === 'redirect') return; OP.err = errMsg(e); }
-  OP.loading = false; render();
-};
+OP.open = () => swrOpen(OP, 'op', () => ({ lp: OP.lp, drive: OP.drive, items: OP.items, logos: OP.logos }), c => { OP.lp = c.lp; OP.drive = c.drive; OP.items = c.items || []; OP.logos = c.logos || {}; });
 
 /* ---------- clientes que se pueden usar: asignados a algún ejecutivo activo y con logo ---------- */
 function opClients() {
@@ -1408,7 +1466,7 @@ async function opUploadLogo(cid, file) {
     const r = await fetch(`https://graph.microsoft.com/v1.0/drives/${OP.drive}/root:/cliente-${cid}.png:/content`, { method: 'PUT', headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'image/png' }, body: blob });
     if (!r.ok) throw new GraphError(r.status, (await r.json().catch(() => null))?.error?.message || r.statusText);
     await OP.load(); render(); toast('Logo guardado.');
-    const box = $('#c_logo'); if (box && V.f?.cid === cid && OP.logos[cid]) box.innerHTML = `<img src="${esc(OP.logos[cid].url)}" alt="">`;
+    const box = $('#c_logo'); if (box && V.f?.cid === cid && OP.logos[cid]) box.innerHTML = `<img data-logo="${cid}" alt="">`;
   } catch (e) { toast('No se pudo subir el logo: ' + errMsg(e), 7000); }
 }
 // Achica la imagen (sin perder transparencia) para que el PDF no pese
@@ -1437,10 +1495,8 @@ async function imgToPng(file, maxW, maxH) {
     return await new Promise(ok => cv.toBlob(ok, 'image/png'));
   } finally { URL.revokeObjectURL(url); }
 }
-async function opLogoData(cid) {   // logo del cliente como data URL + tamaño
-  const r = await fetch(`https://graph.microsoft.com/v1.0/drives/${OP.drive}/root:/cliente-${cid}.png:/content`, { headers: { Authorization: 'Bearer ' + await token() } });
-  if (!r.ok) throw new GraphError(r.status, 'no se pudo leer el logo del cliente');
-  const b = await r.blob();
+async function opLogoData(cid) {   // logo del cliente como data URL + tamaño (desde la copia guardada en el navegador)
+  const b = await logoBlob(+cid);
   return await dataWithSize(await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); }));
 }
 const dataWithSize = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok({ src, w: i.width, h: i.height }); i.onerror = () => ko(new Error('imagen inválida')); i.src = src; });
@@ -1469,18 +1525,19 @@ const stHas = v => v !== undefined && v !== null && String(v).trim() !== '';
 
 /* ---------- conexión ---------- */
 ST.connect = async function () {
-  const lists = (await gx('GET', `/sites/${G.site}/lists?$select=id,displayName,name&$top=200`)).value, created = [];
-  for (const [key, name] of Object.entries(ST_LISTS)) {
+  const lists = await siteLists(), created = [];
+  await Promise.all(Object.entries(ST_LISTS).map(async ([key, name]) => {
     let l = lists.find(x => lc(x.displayName) === lc(name) || lc(x.name) === lc(name));
     if (!l) { l = await gxAdmin('POST', `/sites/${G.site}/lists`, { displayName: name, columns: Object.entries(ST_COLS[key]).map(([n, d]) => ({ name: n, displayName: n, ...d })), list: { template: 'genericList' } }); created.push(name); }
     ST.lp[key] = `/sites/${G.site}/lists/${l.id}`;
-    if (V.admin) {
+    if (V.admin && !checkedOnce('st-' + key)) {
       const have = new Set((await gx('GET', `${ST.lp[key]}/columns?$select=name&$top=500`)).value.map(c => c.name));
       for (const [n, d] of Object.entries(ST_COLS[key])) if (!have.has(n)) await gxAdmin('POST', `${ST.lp[key]}/columns`, { name: n, displayName: n, ...d });
+      markChecked('st-' + key);
       if (!localStorage.getItem('eb-ql:' + name)) { try { await spMerge(name, { OnQuickLaunch: true }); localStorage.setItem('eb-ql:' + name, '1'); } catch (e) { console.warn('Quick Launch', name, e); } }
     }
-  }
-  if (created.length) toast('Se crearon: ' + created.join(', ') + '. Dale «Volver a dar permisos a todos» en Admin para que los demás tengan acceso.', 9000);
+  }));
+  if (created.length) { _siteLists = null; toast('Se crearon: ' + created.join(', ') + '. Dale «Volver a dar permisos a todos» en Admin para que los demás tengan acceso.', 9000); }
   ST.conn = true;
 };
 const ST_IN = i => { const f = i.fields; let d = {}; try { d = JSON.parse(f.Datos || '{}'); } catch (e) {}
@@ -1489,17 +1546,13 @@ const ST_IN = i => { const f = i.fields; let d = {}; try { d = JSON.parse(f.Dato
 const CON_IN = i => { const f = i.fields; return { id: +i.id, nombre: f.Title || '', puesto: f.Puesto || '', correo: lc(f.Correo), tel: f.Telefono || '', foto: f.Foto || '', siempre: !!f.Siempre, orden: +f.Orden || 0, estado: f.Estado || 'Activo' }; };
 const stSortCon = () => ST.con.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'));
 ST.load = async function () {
-  if (!ST.conn) await ST.connect();
+  if (!ST.conn || (V.admin && !Object.keys(ST_LISTS).every(k => checkedOnce('st-' + k)))) await ST.connect();
   if (!OP.ready || !OP.items.length) await OP.load();
   const [a, b] = await Promise.all([allItemsAt(ST.lp.st), allItemsAt(ST.lp.con)]);
   ST.items = a.map(ST_IN); ST.con = b.map(CON_IN); stSortCon();
   ST.ready = true;
 };
-ST.open = async function () {
-  ST.err = ''; ST.loading = true; render();
-  try { await ST.load(); } catch (e) { if (e.message === 'redirect') return; ST.err = errMsg(e); }
-  ST.loading = false; render();
-};
+ST.open = () => swrOpen(ST, 'st', () => ({ lp: ST.lp, items: ST.items, con: ST.con }), c => { ST.lp = c.lp || {}; ST.items = c.items || []; ST.con = c.con || []; ST.conn = !!(ST.lp.st && ST.lp.con); if (!OP.ready) { const o = modCache.load('op'); if (o) { OP.lp = o.lp; OP.drive = o.drive; OP.items = o.items || []; OP.logos = o.logos || {}; OP.ready = true; } } });
 
 /* ---------- datos que salen de los One pages (acumulados desde la renovación) ---------- */
 const stEnd = (ini, t) => ymAdd(ini, t * 3 - 1);
@@ -2129,9 +2182,10 @@ const ejecOpts = () => S.users.filter(u => u.activo).map(u => [u.correo, u.nombr
 
 /* ---------- conexión ---------- */
 CT.connect = async function () {
-  const lists = (await gx('GET', `/sites/${G.site}/lists?$select=id,displayName,name&$top=200`)).value;
+  if (Object.keys(CT_LISTS).every(k => CT.lp[k]) && (!V.admin || Object.keys(CT_LISTS).every(k => checkedOnce('ct-' + k)))) return;
+  const lists = await siteLists();
   const created = [];
-  for (const [key, name] of Object.entries(CT_LISTS)) {
+  await Promise.all(Object.entries(CT_LISTS).map(async ([key, name]) => {
     let l = lists.find(x => lc(x.displayName) === lc(name) || lc(x.name) === lc(name));
     if (!l) {
       if (!V.admin) throw new Error(`falta la lista «${name}». Ian tiene que abrir este módulo primero para crearla.`);
@@ -2139,13 +2193,14 @@ CT.connect = async function () {
       created.push(name);
     }
     CT.lp[key] = `/sites/${G.site}/lists/${l.id}`;
-    if (V.admin) {
+    if (V.admin && !checkedOnce('ct-' + key)) {
       const have = new Set((await gx('GET', `${CT.lp[key]}/columns?$select=name&$top=500`)).value.map(c => c.name));
       for (const [n, d] of Object.entries(CT_COLS[key])) if (!have.has(n)) await gxAdmin('POST', `${CT.lp[key]}/columns`, { name: n, displayName: n, ...d });
+      markChecked('ct-' + key);
       if (!localStorage.getItem('eb-ql:' + name)) { try { await spMerge(name, { OnQuickLaunch: true }); localStorage.setItem('eb-ql:' + name, '1'); } catch (e) { console.warn('Quick Launch', name, e); } }
     }
-  }
-  if (created.length) toast('Se crearon: ' + created.join(', ') + '. Dale «Volver a dar permisos a todos» en Admin para que Tony tenga acceso.', 9000);
+  }));
+  if (created.length) { _siteLists = null; toast('Se crearon: ' + created.join(', ') + '. Dale «Volver a dar permisos a todos» en Admin para que Tony tenga acceso.', 9000); }
 };
 const P_IN = i => { const f = i.fields; return { id: +i.id, nombre: f.Title || '', cliente: f.Cliente || '', cid: f.ClienteId ? +f.ClienteId : null, tipo: f.Tipo || '', vida: +f.PrimaVida || 0, gm: +f.PrimaGM || 0,
   aseg: +f.Asegurados || 0, renov: rdDay(f.Renovacion), aseguradora: f.Aseguradora || '', corredor: f.Corredor || '', poliza: f.Poliza || '', ejec: lc(f.Ejecutivo), ejecNombre: f.EjecutivoNombre || '',
@@ -2175,11 +2230,8 @@ CT.load = async function () {
   c.forEach(i => { const f = i.fields; CT.cfgItems[f.Title] = { id: +i.id }; if (f.Title === 'comisiones') try { const j = JSON.parse(f.Valor || '{}'); if (isFinite(j.vida) && isFinite(j.gm)) CT.com = { vida: +j.vida, gm: +j.gm }; } catch (x) {} });
   CT.ready = true;
 };
-CT.open = async function () {
-  CT.err = ''; CT.loading = true; render();
-  try { await CT.load(); } catch (e) { if (e.message === 'redirect') return; CT.err = errMsg(e); }
-  CT.loading = false; render();
-};
+CT.open = () => swrOpen(CT, 'ct', () => ({ lp: CT.lp, pol: CT.pol, mov: CT.mov, opo: CT.opo, per: CT.per, eje: CT.eje, cfgItems: CT.cfgItems, com: CT.com }),
+  c => { CT.lp = c.lp || {}; CT.pol = c.pol || []; CT.mov = c.mov || []; CT.opo = c.opo || []; CT.per = c.per || []; CT.eje = c.eje || []; CT.cfgItems = c.cfgItems || {}; if (c.com) CT.com = c.com; });
 const ctGate = title => {
   if (CT.ready && !CT.loading) return '';
   if (!CT.loading && !CT.err) setTimeout(CT.open);
@@ -2955,6 +3007,7 @@ async function start() {
     if (!V.mods.length) return gate('No tienes acceso', `Entraste como ${esc(myMail())}. Esta agenda es para el equipo de Beneficios; pídele a Ian que te agregue.`, '<button class="btn" data-act="logout">Entrar con otra cuenta</button>');
     if (G.created.length) toast('Se crearon las listas: ' + G.created.join(', ') + '. Revisa los permisos en la pestaña Usuarios.', 8000);
     V.stale = false; render(); saveCache();
+    setTimeout(prefetchMods, 1200);
     if (ready && V.admin) setup().then(() => { if (V.tab === 'usuarios' && !drawerOpen()) render(); }).catch(e => console.warn('Revisión de listas', e));
     setInterval(async () => {
       if (V.busy || drawerOpen() || $('#modal').classList.contains('open') || $('#sheet').classList.contains('open') || document.activeElement?.closest?.('input,textarea,select')) return;
