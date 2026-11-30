@@ -647,6 +647,7 @@ async function swrOpen(M, key, pack, unpack) {
 function prefetchMods() {   // carga por detrás los módulos de la persona, para que abran al instante
   if (V.mods.includes('onepage') || V.mods.includes('clientes')) OP.open();
   if (V.mods.includes('cartera')) CT.open();
+  if (V.mods.includes('estados')) EST.load();
 }
 // Logos: se bajan una vez y quedan guardados en el navegador (se vuelven a bajar solo si cambian)
 const LOGO_MEM = {};
@@ -740,7 +741,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '30/11/2026 b';
+const APP_VER = '30/11/2026 c';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -2880,7 +2881,7 @@ document.addEventListener('click', async e => {
   e.preventDefault();
   switch (act) {
     case 'tab': V.tab = el.dataset.k; render(); scrollTo(0, 0); break;
-    case 'estReload': EST.items = null; EST.err = ''; document.getElementById('estFrame')?.remove(); render(); break;
+    case 'estReload': EST.items = null; EST.sig = ''; EST.err = ''; EST.bg = false; modCache.drop('est'); document.getElementById('estFrame')?.remove(); render(); break;
     case 'logout': try { localStorage.removeItem(cacheKey()); } catch (x) {} G.pca.logoutRedirect({ account: G.account, postLogoutRedirectUri: location.origin + location.pathname }); break;
     case 'refresh': try { await reload(); render(); toast('Actualizado.'); } catch (x) { toast('No se pudo actualizar: ' + errMsg(x)); } break;
     case 'mode': V.mode = el.dataset.m; render(); break;
@@ -3021,22 +3022,48 @@ async function start() {
    ActivosyBoletas (Contaduría la mantiene al día sola). El dashboard corre dentro de un marco
    con su propio estilo, para que se vea igual que en Contaduría.
    ===================================================================== */
-const EST = { items: null, err: '', loading: false };
+const EST = { items: null, err: '', loading: false, bg: false, sig: '' };
 const EST_SRC = { site: 'aurainnovacionessa.sharepoint.com:/sites/ActivosyBoletas', list: 'EstadosBeneficios' };
+const EST_FIELDS = 'Title,Nombre,Categoria,Subcategoria,Anio,Mes,Monto,Descripcion';
+const estSig = items => items.length + ':' + items.reduce((a, i) => a + (+i.f.Monto || 0) * (i.id % 97 + 1), 0).toFixed(2);
+async function estIds(fresh) {   // sitio y lista de Contaduría: se buscan una vez y se guardan
+  const k = 'eb-est-ids';
+  if (!fresh) { try { const c = JSON.parse(localStorage.getItem(k) || 'null'); if (c?.site && c?.list) return c; } catch (e) {} }
+  const site = await gx('GET', `/sites/${EST_SRC.site}?$select=id`);
+  const ls = (await gx('GET', `/sites/${site.id}/lists?$select=id,displayName,name&$top=200`)).value;
+  const l = ls.find(x => lc(x.displayName) === lc(EST_SRC.list) || lc(x.name) === lc(EST_SRC.list));
+  if (!l) throw Object.assign(new Error('sin lista'), { status: 404 });
+  const ids = { site: site.id, list: l.id }; try { localStorage.setItem(k, JSON.stringify(ids)); } catch (e) {}
+  return ids;
+}
+async function estFetch(ids) {   // solo las columnas que usa el dashboard
+  let url = `/sites/${ids.site}/lists/${ids.list}/items?$expand=fields($select=${EST_FIELDS})&$select=id&$top=999`, out = [];
+  while (url) { const j = await gx('GET', url); out = out.concat(j.value); url = j['@odata.nextLink'] || null; }
+  return out.map(i => ({ id: +i.id, f: i.fields }));
+}
 EST.load = async function () {
-  if (EST.loading) return; EST.loading = true; EST.err = '';
-  try {
-    const site = await gx('GET', `/sites/${EST_SRC.site}?$select=id`);
-    const ls = (await gx('GET', `/sites/${site.id}/lists?$select=id,displayName,name&$top=200`)).value;
-    const l = ls.find(x => lc(x.displayName) === lc(EST_SRC.list) || lc(x.name) === lc(EST_SRC.list));
-    if (!l) throw Object.assign(new Error('sin lista'), { status: 404 });
-    EST.items = (await allItemsAt(`/sites/${site.id}/lists/${l.id}`)).map(i => ({ id: +i.id, f: i.fields }));
-  } catch (e) {
-    if (e.message === 'redirect') { EST.loading = false; return; }
-    EST.err = [401, 403, 404].includes(e.status) ? 'No tienes permiso para ver los estados de Beneficios (lista «EstadosBeneficios» de Contaduría). Pídele a Ian que te dé acceso de lectura a esa lista.' : errMsg(e);
-  }
-  EST.loading = false;
+  if (EST.loading || EST.bg) return;
+  EST.err = '';
+  if (!EST.items) { const c = modCache.load('est'); if (c?.items) { EST.items = c.items; EST.sig = estSig(c.items); } }
+  if (EST.items) EST.bg = true; else EST.loading = true;
   if (V.tab === 'estados') render();
+  try {
+    let items;
+    try { items = await estFetch(await estIds(false)); }
+    catch (e) { if (e.status !== 404) throw e; items = await estFetch(await estIds(true)); }
+    const sig = estSig(items);
+    if (sig !== EST.sig) {   // cambió algo: se actualiza el dashboard
+      EST.items = items; EST.sig = sig; modCache.save('est', { items });
+      const f = document.getElementById('estFrame'), w = f?.contentWindow;
+      if (w && w.cargar && f.dataset.on) { try { w.cargar(items); } catch (x) { console.warn('Estados EB', x); } } else if (V.tab === 'estados') { EST.loading = false; EST.bg = false; render(); return; }
+    }
+  } catch (e) {
+    if (e.message === 'redirect') { EST.loading = false; EST.bg = false; return; }
+    if (!EST.bg) EST.err = [401, 403, 404].includes(e.status) ? 'No tienes permiso para ver los estados de Beneficios (lista «EstadosBeneficios» de Contaduría). Pídele a Ian que te dé acceso de lectura a esa lista.' : errMsg(e);
+    else console.warn('Estados EB: no se pudo actualizar', e);
+  }
+  const wasLoading = EST.loading; EST.loading = false; EST.bg = false;
+  if (wasLoading && V.tab === 'estados') render();
 };
 function viewEstados() {
   if (!EST.items && !EST.loading && !EST.err) setTimeout(EST.load);
@@ -3046,22 +3073,26 @@ function viewEstados() {
   if (!EST.items.length) return h + '<p class="empty">Todavía no hay movimientos de Beneficios cargados en Contaduría.</p>';
   return h + '<iframe id="estFrame" title="Estados EB" style="width:100%;border:0;display:block;min-height:640px;background:transparent"></iframe>';
 }
+// El marco avisa apenas su código está listo (sin esperar letras ni imágenes)
+window.estFrameReady = w => {
+  const f = document.getElementById('estFrame'); if (!f || f.contentWindow !== w || f.dataset.ready) return;
+  f.dataset.ready = '1';
+  try { w.cargar(EST.items); } catch (e) { console.error('Estados EB', e); }
+  const fit = () => { f.style.height = w.document.documentElement.scrollHeight + 'px'; };
+  try { new w.ResizeObserver(fit).observe(w.document.body); } catch (e) {}
+  fit(); setTimeout(fit, 400);
+};
 function mountEst() {
   const f = document.getElementById('estFrame'); if (!f || f.dataset.on) return;
   f.dataset.on = '1';
-  f.onload = () => {
-    const w = f.contentWindow; if (!w || !w.cargar) return;
-    try { w.cargar(EST.items); } catch (e) { console.error('Estados EB', e); }
-    const fit = () => { f.style.height = w.document.documentElement.scrollHeight + 'px'; };
-    try { new w.ResizeObserver(fit).observe(w.document.body); } catch (e) {}
-    fit(); setTimeout(fit, 400);
-  };
+  f.onload = () => window.estFrameReady(f.contentWindow);   // por si acaso
   f.srcdoc = document.getElementById('estTpl').textContent.replace(/<\\\/script/g, '</script');
+  if (!EST.bg && EST.items) setTimeout(EST.load, 50);   // actualizar por detrás mientras se ve la copia
 }
 
 start();
 </script>
-<script type="text/plain" id="estTpl"><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"><style>
+<script type="text/plain" id="estTpl"><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><style>
 :root{
   --brand:#0D6174; --brand-dark:#0A4E5D; --brand-soft:#E4F0F2;
   --ink:#1B2A33; --muted:#66737C; --line:#E2E7EA; --line-strong:#C9D1D6; --sunk:#F6F8F9;
@@ -3944,6 +3975,7 @@ function cargar(items){const cats={};ES.movAll=[];
   const ys=[...new Set(ES.movAll.map(x=>x.anio))];setAnio(ys.length&&!ys.includes(ES.anio)?Math.max(...ys):ES.anio);ES.cargado=true;
   $('app').innerHTML=`<div class="fade" id="est-body">${tDash()}</div>`;refreshDash();requestAnimationFrame(moverInd)}
 addEventListener('resize',()=>moverInd());
+try{parent.estFrameReady&&parent.estFrameReady(window)}catch(e){}
 
 <\/script></body></html></script>
 </body>
