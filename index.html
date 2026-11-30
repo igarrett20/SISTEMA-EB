@@ -636,7 +636,7 @@ const MODS = {
   agenda: { n: 'Mi agenda', d: 'Tus reuniones, trabajos y pendientes, con recordatorios y Outlook.', c: '#0D6174' },
   revision: { n: 'Calendarios y revisión', d: 'El resumen del equipo, los calendarios de todos y las actividades por cliente.', c: '#1C5FA8' },
   cartera: { n: 'Cartera', d: 'Clientes y pólizas, renovaciones, movimientos, oportunidades y perfiles de cliente.', c: '#334E68' },
-  onepage: { n: 'One pages', d: 'Reportes de siniestralidad en PDF por cliente, con su historial.', c: '#7A4FB5' },
+  onepage: { n: 'Siniestralidad', d: 'One pages mensuales en PDF y la presentación trimestral en PowerPoint.', c: '#7A4FB5' },
   estados: { n: 'Estados EB', d: 'Ingresos, gastos y utilidad de Beneficios, con los datos de Contaduría.', c: '#5B4BB5' },
   clientes: { n: 'Clientes', d: 'La lista de clientes, sus logos y qué clientes ve cada ejecutivo.', c: '#2E7D4F' },
   admin: { n: 'Admin', d: 'Quién entra a la agenda y sus permisos en SharePoint.', c: '#A86C12' },
@@ -645,7 +645,7 @@ function tabsFor() {
   if (V.mod === 'agenda') return [['agenda', 'Mi agenda'], ['lista', 'Mis actividades']];
   if (V.mod === 'revision') return [['equipo', 'Equipo'], ['agenda', 'Calendario'], ['lista', 'Actividades'], ['clientes', 'Por cliente']];
   if (V.mod === 'cartera') return [['ct_res', 'Resumen'], ['ct_car', 'Cartera'], ['ct_ren', 'Renovaciones'], ['ct_mov', 'Movimientos'], ['ct_opo', 'Oportunidades'], ['ct_per', 'Perfiles'], ['ct_eje', 'Ejecutivos']];
-  if (V.mod === 'onepage') return [['ophist', 'One pages']];
+  if (V.mod === 'onepage') return [['ophist', 'One pages'], ['sttri', 'Siniestralidad trimestral']];
   if (V.mod === 'estados') return [['estados', 'Estados EB']];
   if (V.mod === 'clientes') return isGestor() ? [['catalogo', 'Clientes'], ['asignar', 'Por ejecutivo']] : [['miscli', 'Mis clientes']];
   if (V.mod === 'admin') return [['accesos', 'Accesos']];
@@ -688,7 +688,7 @@ function render() {
   if (!V.mod) { view().innerHTML = V.mods.length ? viewMenu() : ''; saveCacheSoon(); return; }
   const tabs = tabsFor();
   if (!tabs.find(t => t[0] === V.tab)) V.tab = tabs[0][0];
-  const body = { agenda: viewAgenda, lista: viewLista, equipo: viewEquipo, clientes: () => cliPageHTML('t'), accesos: viewAccesos, asignar: viewAsignar, ophist: viewOpHist, estados: viewEstados, ct_res: viewCtRes, ct_car: viewCtCar, ct_ren: viewCtRen, ct_mov: viewCtMov, ct_opo: viewCtOpo, ct_per: viewCtPer, ct_eje: viewCtEje, catalogo: () => cliPageHTML('t'), miscli: viewMisCli }[V.tab]();
+  const body = { agenda: viewAgenda, lista: viewLista, equipo: viewEquipo, clientes: () => cliPageHTML('t'), accesos: viewAccesos, asignar: viewAsignar, ophist: viewOpHist, sttri: viewStTri, estados: viewEstados, ct_res: viewCtRes, ct_car: viewCtCar, ct_ren: viewCtRen, ct_mov: viewCtMov, ct_opo: viewCtOpo, ct_per: viewCtPer, ct_eje: viewCtEje, catalogo: () => cliPageHTML('t'), miscli: viewMisCli }[V.tab]();
   const crumb = V.mods.length > 1 ? `<div class="crumb"><button class="lnk" data-act="menu">← Menú</button><span>${MODS[V.mod].n}</span></div>` : '';
   view().innerHTML = crumb + (tabs.length > 1 ? `<div class="tabs">${tabs.map(([k, n]) => `<button class="tab" data-act="tab" data-k="${k}" aria-selected="${V.tab === k}">${n}</button>`).join('')}</div>` : '') + body;
   if (V.tab === 'clientes' || V.tab === 'catalogo') wireCli('t');
@@ -851,9 +851,9 @@ async function spFull(method, path, body) {
   return r.status === 204 ? null : r.json().catch(() => null);
 }
 // Nivel en cada lista: 2 = Leer, 3 = Colaborar, 4 = Diseño (Diseño deja ver lo de todos en las listas privadas)
-const PERMS = { Ejecutivo: { act: 3, his: 3, usr: 2, cli: 2, com: 2, op: 3, logos: 2, pol: 0, mov: 0, opo: 0, per: 0, eje: 0, cfg: 0 }, Jefatura: { act: 4, his: 4, usr: 3, cli: 3, com: 3, op: 3, logos: 3, pol: 3, mov: 3, opo: 3, per: 3, eje: 3, cfg: 3 } };   // 0 = sin acceso
+const PERMS = { Ejecutivo: { act: 3, his: 3, usr: 2, cli: 2, com: 2, op: 3, logos: 2, pol: 0, mov: 0, opo: 0, per: 0, eje: 0, cfg: 0, st: 3, con: 2 }, Jefatura: { act: 4, his: 4, usr: 3, cli: 3, com: 3, op: 3, logos: 3, pol: 3, mov: 3, opo: 3, per: 3, eje: 3, cfg: 3, st: 3, con: 3 } };   // 0 = sin acceso
 const roleIds = {}, uniq = new Set();
-const listApi = key => `web/lists/getbytitle('${encodeURIComponent(CONFIG.lists[key] || OP_LISTS[key] || CT_LISTS[key])}')`;
+const listApi = key => `web/lists/getbytitle('${encodeURIComponent(CONFIG.lists[key] || OP_LISTS[key] || CT_LISTS[key] || ST_LISTS[key])}')`;
 async function roleId(type) { if (!roleIds[type]) roleIds[type] = (await spFull('GET', `web/roledefinitions/getbytype(${type})?$select=Id`)).Id; return roleIds[type]; }
 async function ensureUnique(key) {
   if (uniq.has(key)) return;
@@ -864,8 +864,8 @@ async function ensureUnique(key) {
 async function applyPerms(u) {
   const pid = (await spFull('POST', 'web/ensureuser', { logonName: 'i:0#.f|membership|' + u.correo })).Id;
   const map = u.activo ? PERMS[u.rol] : null;
-  for (const key of ['act', 'his', 'usr', 'cli', 'com', 'op', 'logos', 'pol', 'mov', 'opo', 'per', 'eje', 'cfg']) {
-    const extra = OP_LISTS[key] || CT_LISTS[key];
+  for (const key of ['act', 'his', 'usr', 'cli', 'com', 'op', 'logos', 'pol', 'mov', 'opo', 'per', 'eje', 'cfg', 'st', 'con']) {
+    const extra = OP_LISTS[key] || CT_LISTS[key] || ST_LISTS[key];
     if (!G.lp[key] && !extra) continue;
     try { await ensureUnique(key); } catch (e) { if (extra && e.status === 404) continue; throw e; }   // listas de módulos que pueden no existir todavía   // las listas de One pages pueden no existir todavía
     try { await spFull('DELETE', `${listApi(key)}/roleassignments/getbyprincipalid(${pid})`); } catch (e) { if (e.status === 401 || e.status === 403) throw e; }
@@ -1444,6 +1444,507 @@ async function opLogoData(cid) {   // logo del cliente como data URL + tamaño
   return await dataWithSize(await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); }));
 }
 const dataWithSize = src => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok({ src, w: i.width, h: i.height }); i.onerror = () => ko(new Error('imagen inválida')); i.src = src; });
+
+/* =====================================================================
+   SINIESTRALIDAD TRIMESTRAL: presentación en PowerPoint por trimestre del año póliza
+   (T1 = meses 1 a 3, T2 = 4 a 6, T3 = 7 a 9; el mes 12 es la presentación de renovación).
+   Acumula los One pages del cliente desde la renovación hasta el cierre del trimestre.
+   - «EB Siniestralidad Trimestral»: historial; los datos de cada presentación van en JSON
+   - «EB Contactos»: contactos de la diapositiva de contactos (con foto)
+   El archivo .pptx se arma en el navegador con PptxGenJS (gráficos y tablas editables).
+   ===================================================================== */
+const ST_LISTS = { st: 'EB Siniestralidad Trimestral', con: 'EB Contactos' };
+const ST_COLS = { st: { Cliente: txt, ClienteId: num0, Inicio: txt, Trimestre: num0, Datos: multi, Estado: txt },
+  con: { Puesto: txt, Correo: txt, Telefono: txt, Foto: multi, Siempre: bool, Orden: num0, Estado: txt } };
+const ST = { ready: false, conn: false, loading: false, err: '', lp: {}, items: [], con: [], showOff: false, d: null, editId: null, cd: null };
+const ST_PLAN = ['Analizar o potenciar un programa de salud mental.', 'Seguimiento a las estaciones de trabajo por temas ergonómicos.', 'Campañas internas sobre autocuidado e higiene.',
+  'No ejecutar campañas para el uso de chequeos.', 'Promover el beneficio de telemedicina.', 'Retos o campañas de acondicionamiento físico.', 'Dar a conocer el uso de la red médica.',
+  'Campañas o capacitaciones sobre alimentación saludable.'];
+const ST_LEGAL = ['Este resumen fue preparado para ser utilizado por el cliente, en el contexto de nuestros servicios y bajo los términos de nuestro compromiso. La información puede no ser adecuada para su uso en cualquier otro contexto o para cualquier otro propósito; por lo tanto, no aceptamos ninguna responsabilidad por la mala utilización del material proporcionado.',
+  'Este resumen fue preparado para su uso exclusivo. No fue preparado para ser utilizado por ningún tercero y puede no abordar sus distintas necesidades, preocupaciones u objetivos. Esta información no debe divulgarse ni distribuirse a ningún tercero sin previa autorización escrita de ambas partes. Garrett Unicen Corredora de Seguros no asume ninguna responsabilidad ni acepta ningún deber de diligencia hacia terceros que puedan obtener una copia de esta información; cualquier comunicación realizada por usted a un tercero es bajo su responsabilidad.',
+  'Al preparar los resultados de esta presentación, Garrett Unicen utiliza información confidencial de servicios. Adicionalmente, se podrá utilizar información proporcionada por el cliente, la cual confiamos contenga datos completos y precisos. Revisaremos que toda la información proporcionada sea razonable y consistente, pero no auditaremos ni verificaremos de manera independiente esta información.'];
+const stMon = (cur, v, dec = 2) => (cur === '₡' ? '₡' : (cur || 'US$')) + (+v || 0).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const stMes = ym => MES3[+ym.slice(5) - 1];
+const stHas = v => v !== undefined && v !== null && String(v).trim() !== '';
+
+/* ---------- conexión ---------- */
+ST.connect = async function () {
+  const lists = (await gx('GET', `/sites/${G.site}/lists?$select=id,displayName,name&$top=200`)).value, created = [];
+  for (const [key, name] of Object.entries(ST_LISTS)) {
+    let l = lists.find(x => lc(x.displayName) === lc(name) || lc(x.name) === lc(name));
+    if (!l) { l = await gxAdmin('POST', `/sites/${G.site}/lists`, { displayName: name, columns: Object.entries(ST_COLS[key]).map(([n, d]) => ({ name: n, displayName: n, ...d })), list: { template: 'genericList' } }); created.push(name); }
+    ST.lp[key] = `/sites/${G.site}/lists/${l.id}`;
+    if (V.admin) {
+      const have = new Set((await gx('GET', `${ST.lp[key]}/columns?$select=name&$top=500`)).value.map(c => c.name));
+      for (const [n, d] of Object.entries(ST_COLS[key])) if (!have.has(n)) await gxAdmin('POST', `${ST.lp[key]}/columns`, { name: n, displayName: n, ...d });
+      if (!localStorage.getItem('eb-ql:' + name)) { try { await spMerge(name, { OnQuickLaunch: true }); localStorage.setItem('eb-ql:' + name, '1'); } catch (e) { console.warn('Quick Launch', name, e); } }
+    }
+  }
+  if (created.length) toast('Se crearon: ' + created.join(', ') + '. Dale «Volver a dar permisos a todos» en Admin para que los demás tengan acceso.', 9000);
+  ST.conn = true;
+};
+const ST_IN = i => { const f = i.fields; let d = {}; try { d = JSON.parse(f.Datos || '{}'); } catch (e) {}
+  return { id: +i.id, cliente: f.Cliente || '', cid: +f.ClienteId || null, inicio: f.Inicio || '', tri: +f.Trimestre || 0, estado: f.Estado || 'Activo', d,
+    by: i.createdBy?.user?.displayName || '', modified: Date.parse(i.lastModifiedDateTime), modBy: i.lastModifiedBy?.user?.displayName || '' }; };
+const CON_IN = i => { const f = i.fields; return { id: +i.id, nombre: f.Title || '', puesto: f.Puesto || '', correo: lc(f.Correo), tel: f.Telefono || '', foto: f.Foto || '', siempre: !!f.Siempre, orden: +f.Orden || 0, estado: f.Estado || 'Activo' }; };
+const stSortCon = () => ST.con.sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'));
+ST.load = async function () {
+  if (!ST.conn) await ST.connect();
+  if (!OP.ready || !OP.items.length) await OP.load();
+  const [a, b] = await Promise.all([allItemsAt(ST.lp.st), allItemsAt(ST.lp.con)]);
+  ST.items = a.map(ST_IN); ST.con = b.map(CON_IN); stSortCon();
+  ST.ready = true;
+};
+ST.open = async function () {
+  ST.err = ''; ST.loading = true; render();
+  try { await ST.load(); } catch (e) { if (e.message === 'redirect') return; ST.err = errMsg(e); }
+  ST.loading = false; render();
+};
+
+/* ---------- datos que salen de los One pages (acumulados desde la renovación) ---------- */
+const stEnd = (ini, t) => ymAdd(ini, t * 3 - 1);
+function stSources(cid, ini, t) {
+  const end = stEnd(ini, t);
+  return OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && x.d.inicio === ini && x.d.periodo && x.d.periodo <= end).sort((a, b) => a.d.periodo.localeCompare(b.d.periodo));
+}
+const stAvail = (cid, ini, t) => stSources(cid, ini, t).some(s => s.d.periodo >= ymAdd(ini, t * 3 - 3));
+const stYears = cid => [...new Set(OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && x.d.inicio).map(x => x.d.inicio))].sort().reverse();
+function stData(cid, ini, t) {
+  if (!cid || !ini || !t) return null;
+  const src = stSources(cid, ini, t); if (!src.length) return null;
+  const last = src[src.length - 1], meses = {}, dg = new Map();
+  src.forEach(x => {
+    Object.entries(x.d.meses || {}).forEach(([ym, m]) => { if (m && (stHas(m.p) || stHas(m.s))) meses[ym] = m; });
+    (x.d.diag || []).forEach(g => { const n = (g.n || '').trim(), m = num(g.m); if (!n || !(m > 0)) return; const k = ctNorm(n), o = dg.get(k) || { n, m: 0 }; o.m += m; dg.set(k, o); });
+  });
+  const d = { ...JSON.parse(JSON.stringify(last.d)), meses };
+  return { d, c: opCalc(d), src, end: stEnd(ini, t), diag: [...dg.values()].sort((a, b) => b.m - a.m) };
+}
+const stCur = x => (OP.items.filter(i => +i.d.cid === +x.cid).sort((a, b) => b.d.periodo.localeCompare(a.d.periodo))[0]?.d.moneda) || 'US$';
+const stDgRows = x => (x.diag || []).filter(r => (r.n || '').trim()).map(r => { const has = stHas(r.tit) || stHas(r.dep), t = num(r.tit), dp = num(r.dep);
+  return { n: r.n.trim(), tit: t, dep: dp, total: has ? t + dp : num(r.ref), rec: num(r.rec), per: num(r.per), has }; });
+function stClients(x) {
+  const withOp = new Set(OP.items.filter(i => i.estado !== 'Retirado').map(i => +i.d.cid));
+  const l = opClients().filter(c => withOp.has(c.id));
+  if (x?.cid && !l.find(c => c.id === x.cid)) { const c = S.clients.find(k => k.id === x.cid); if (c) l.push(c); }
+  return l;
+}
+function stDefaultCon(cid) {
+  const c = S.clients.find(k => k.id === +cid), me = userBy(myMail());
+  const ejs = me && me.rol === 'Ejecutivo' ? [me.correo] : execs().filter(u => c && u.clientes.includes(c.nombre)).map(u => u.correo);
+  const act = ST.con.filter(k => k.estado !== 'Retirado'), fijos = act.filter(k => k.siempre), ej = act.find(k => !k.siempre && ejs.includes(k.correo));
+  const out = fijos.map(k => k.id); if (ej) out.splice(Math.min(1, out.length), 0, ej.id);
+  return out.slice(0, 3);
+}
+function stFillDiag(x) { const D = stData(x.cid, x.inicio, x.tri); x.diag = (D?.diag || []).slice(0, 12).map(g => ({ n: g.n, tit: '', dep: '', rec: '', per: '', ref: g.m })); }
+const stManual = x => (x.diag || []).some(r => stHas(r.tit) || stHas(r.dep) || stHas(r.rec) || stHas(r.per));
+function stDefaults(x) {
+  if (!x.cid) return;
+  const ys = stYears(x.cid); if (!ys.includes(x.inicio)) x.inicio = ys[0] || '';
+  if (!x.tri || !stAvail(x.cid, x.inicio, x.tri)) { const av = [1, 2, 3].filter(t => stAvail(x.cid, x.inicio, t)); x.tri = av[av.length - 1] || 1; }
+  if (!stManual(x)) stFillDiag(x);
+  if (!x.con.length) x.con = stDefaultCon(x.cid);
+}
+const stBlank = () => ({ cid: null, cliente: '', inicio: '', tri: 0, usoTit: '', diag: [], aseg: { col: '', dep: '' }, util: { reem: '', dir: '' }, ana: [], plan: [], con: [] });
+
+/* ---------- frases propuestas para «Análisis de la información» ---------- */
+function stSuggest(x) {
+  const D = stData(x.cid, x.inicio, x.tri); if (!D) return [];
+  const { c, d } = D, eq = num(d.eq) / 100, out = [], cur = d.moneda || 'US$';
+  if (isFinite(c.acum)) {
+    const pr = isFinite(c.proy) ? (c.proy > c.acum + 0.005 ? ` y la proyección va al alza: ${pctTxt(c.proy)} al cierre del año póliza.` : `; se proyecta cerrar en ${pctTxt(c.proy)}.`) : '.';
+    out.push(c.acum > eq ? `La siniestralidad acumulada (${pctTxt(c.acum)}) está por encima del punto de equilibrio (${pctTxt(eq)})${pr}` : `La siniestralidad acumulada (${pctTxt(c.acum)}) está por debajo del punto de equilibrio (${pctTxt(eq)})${pr}`);
+  }
+  const done = c.rows.filter(r => !r.future && r.p > 0), worst = done.slice().sort((a, b) => b.ratio - a.ratio)[0];
+  if (worst && done.length > 1) out.push(`El mes con mayor impacto fue ${ymLong(worst.ym)}, con una siniestralidad de ${pctTxt(worst.ratio)}.`);
+  if (stHas(d.red)) out.push(num(d.red) < 50 ? `El uso de la red médica es de ${Math.round(num(d.red))}%; conviene seguir promocionándola para bajar costos.` : `El uso de la red médica es de ${Math.round(num(d.red))}%, un buen nivel que conviene mantener.`);
+  const ac = num(x.aseg.col), ad = num(x.aseg.dep); if (ac + ad > 0) out.push(`Los colaboradores generan el ${pctTxt(ac / (ac + ad))} del monto pagado y los dependientes el ${pctTxt(ad / (ac + ad))}.`);
+  const ur = num(x.util.reem), ud = num(x.util.dir); if (ur + ud > 0) out.push(`El ${pctTxt(ud / (ur + ud))} del monto se pagó por pago directo y el ${pctTxt(ur / (ur + ud))} por reembolso.`);
+  const rows = stDgRows(x);
+  if (rows.length) {
+    const t = rows.reduce((a, r) => a + r.total, 0), top = rows.slice().sort((a, b) => b.total - a.total)[0];
+    out.push(`El diagnóstico con mayor monto es ${top.n} (${stMon(cur, top.total, 0)}, ${pctTxt(top.total / (t || 1))} del total).`);
+    const rc = rows.filter(r => r.rec > 0).sort((a, b) => b.rec - a.rec)[0]; if (rc && rc.n !== top.n) out.push(`El diagnóstico con más reclamos es ${rc.n}, con ${rc.rec} reclamos.`);
+  }
+  return out.slice(0, 6);
+}
+
+/* ---------- lista (historial) ---------- */
+function viewStTri() {
+  if (!ST.ready || ST.loading) { if (!ST.loading && !ST.err) setTimeout(ST.open); return `<div class="bar-row"><h1>Siniestralidad trimestral</h1></div>${ST.err ? `<p class="err">No se pudo abrir el módulo: ${esc(ST.err)} <button class="lnk" data-st="reload">Reintentar</button></p>` : '<p class="muted">Cargando…</p>'}`; }
+  const mine = isGestor() ? null : new Set(allowedClients().map(c => c.nombre)), vis = i => !mine || mine.has(i.cliente);
+  const list = ST.items.filter(i => vis(i) && (ST.showOff || i.estado !== 'Retirado')).sort((a, b) => b.inicio.localeCompare(a.inicio) || b.tri - a.tri || b.modified - a.modified);
+  const off = ST.items.filter(i => vis(i) && i.estado === 'Retirado').length;
+  let h = `<div class="bar-row"><h1>Siniestralidad trimestral</h1>${isGestor() ? '<button class="btn" data-st="cons">Contactos</button>' : ''}<button class="btn primary" data-st="new">+ Nueva presentación</button></div>
+   <div class="info">Presentación en PowerPoint por trimestre del año póliza: T1 (meses 1 a 3), T2 (4 a 6) y T3 (7 a 9). La siniestralidad, la gráfica y los diagnósticos se acumulan solos con los One pages desde la renovación.</div>`;
+  if (!list.length) h += '<p class="empty">Todavía no hay presentaciones trimestrales.</p>';
+  else h += `<div class="tbl"><table><thead><tr><th>Cliente</th><th>Trimestre</th><th>Siniestralidad</th><th>Última edición</th><th></th></tr></thead><tbody>${list.map(i => {
+    const D = stData(i.cid, i.inicio, i.tri);
+    return `<tr><td><strong>${esc(i.cliente)}</strong></td><td>T${i.tri}<p>${stMes(i.inicio)} ${i.inicio.slice(0, 4)} – ${stMes(stEnd(i.inicio, i.tri))} ${stEnd(i.inicio, i.tri).slice(0, 4)}</p></td>
+      <td>${D ? semPill(D.c.acum, D.d) : '<span class="muted">Sin One pages</span>'}</td><td>${fmtD(i.modified)}<p>${esc(i.modBy || i.by)}</p></td>
+      <td class="r" style="white-space:nowrap">${i.estado === 'Retirado' ? `<span class="pill off">Retirado</span> <button class="lnk" data-st="restore" data-id="${i.id}">Restaurar</button>` :
+      `<button class="lnk" data-st="ppt" data-id="${i.id}">PowerPoint</button> · <button class="lnk" data-st="edit" data-id="${i.id}">Editar</button> · <button class="lnk red" data-st="retire" data-id="${i.id}">Retirar</button>`}</td></tr>`; }).join('')}</tbody></table></div>`;
+  if (off) h += `<p><button class="lnk" data-st="toggleOff">${ST.showOff ? 'Ocultar retirados' : `Ver retirados (${off})`}</button></p>`;
+  return h;
+}
+
+/* ---------- formulario (página completa encima) ---------- */
+function stForm(x, editId) {
+  ST.d = x; ST.editId = editId || null;
+  const inp = (k, l, v, extra = '') => `<label class="f"><span>${l}</span><input inputmode="decimal" data-sf="${k}" value="${esc(v ?? '')}" ${extra}></label>`;
+  const sh = $('#sheet');
+  sh.innerHTML = `<div class="sheet-in"><div class="sheet-top"><button class="btn sm" data-st="close">← Volver</button><h1>${editId ? 'Editar presentación trimestral' : 'Nueva presentación trimestral'}</h1></div>
+   <p class="err" id="st_err"></p>
+   <section class="box"><h2>Cliente y trimestre</h2><div class="opgrid">
+    <label class="f"><span>Cliente</span>${sel('data-sf="cid"', stClients(x).map(c => [c.id, c.nombre]), x.cid || '', '— Escoge el cliente —')}</label>
+    <label class="f"><span>Año póliza</span><select data-sf="inicio" id="st_ini"></select></label>
+    <label class="f"><span>Trimestre</span><select data-sf="tri" id="st_tri"></select></label>
+    ${inp('usoTit', 'Uso de titular (%)', x.usoTit, 'type="number" step="0.1" min="0"')}</div>
+    <div id="st_src"></div></section>
+   <section class="box"><h2>Detalle por diagnóstico <span class="muted small">hasta 12</span></h2>
+    <p class="small muted" style="margin-top:0">Los nombres llegan de los One pages. Si no escribes titular y dependiente, el total usa el monto acumulado de los One pages (en gris).</p>
+    <div id="st_dg"></div><div style="display:flex;gap:14px;align-items:center;margin-top:8px"><button class="btn sm" data-st="dgAdd">+ Agregar diagnóstico</button><button class="lnk" data-st="dgFill">Traer otra vez de los One pages</button></div></section>
+   <div class="opgrid">
+    <section class="box"><h2>Tipo de asegurado</h2>${inp('aseg.col', 'Colaborador (monto pagado)', x.aseg.col)}${inp('aseg.dep', 'Dependiente (monto pagado)', x.aseg.dep)}<p class="small muted" id="st_aseg" style="margin:0"></p></section>
+    <section class="box"><h2>Tipo de utilización</h2>${inp('util.dir', 'Pago directo (monto)', x.util.dir)}${inp('util.reem', 'Reembolso (monto)', x.util.reem)}<p class="small muted" id="st_util" style="margin:0"></p></section></div>
+   <section class="box"><h2>Análisis de la información <span class="muted small">hasta 6 frases</span></h2><div id="st_ana"></div>
+    <div style="display:flex;gap:14px;align-items:center;margin-top:8px"><button class="btn sm" data-st="anaAdd">+ Agregar frase</button><button class="lnk" data-st="anaSug">Proponer frases con los datos</button></div></section>
+   <section class="box"><h2>Plan de acción <span class="muted small">hasta 8</span></h2><div id="st_plan"></div>
+    <div style="display:flex;gap:8px;margin-top:10px"><input id="st_planNew" placeholder="Escribe otra acción…" style="flex:1"><button class="btn sm" data-st="planAdd">Agregar</button></div></section>
+   <section class="box"><h2>Contactos <span class="muted small">hasta 3</span></h2><div id="st_con"></div></section>
+   <div class="opfoot">${editId ? '<button class="lnk red" data-st="retire" style="margin-right:auto">Retirar</button>' : ''}<button class="btn" data-st="close">Cancelar</button><button class="btn" data-st="ppt">Descargar PowerPoint</button><button class="btn primary" data-st="save">Guardar</button></div></div>`;
+  sh.classList.add('open'); sh.setAttribute('aria-hidden', 'false'); sh.scrollTop = 0;
+  sh.oninput = sh.onchange = stInput;
+  stDrawAll();
+}
+function stDrawAll() { stDrawSel(); stDrawSrc(); stDrawDg(); stDrawPies(); stDrawAna(); stDrawPlan(); stDrawCon(); }
+function stDrawSel() {
+  const x = ST.d, ys = x.cid ? stYears(x.cid) : [], a = $('#st_ini'), b = $('#st_tri'); if (!a) return;
+  a.innerHTML = ys.length ? ys.map(y => `<option value="${y}" ${y === x.inicio ? 'selected' : ''}>${cap(ymLong(y))} a ${ymLong(ymAdd(y, 11))}</option>`).join('') : '<option value="">—</option>';
+  b.innerHTML = x.inicio ? [1, 2, 3].map(t => { const ok = stAvail(x.cid, x.inicio, t);
+    return `<option value="${t}" ${t === +x.tri ? 'selected' : ''} ${ok ? '' : 'disabled'}>T${t} · ${stMes(ymAdd(x.inicio, t * 3 - 3))} a ${stMes(stEnd(x.inicio, t))}${ok ? '' : ' (sin One pages)'}</option>`; }).join('') : '<option value="">—</option>';
+}
+function stDrawSrc() {
+  const x = ST.d, b = $('#st_src'); if (!b) return;
+  if (!x.cid) { b.innerHTML = '<p class="small muted" style="margin:8px 0 0">Escoge el cliente. Solo salen los clientes que ya tienen One pages.</p>'; return; }
+  const D = stData(x.cid, x.inicio, x.tri);
+  if (!D) { b.innerHTML = '<p class="err" style="margin:8px 0 0">Ese trimestre todavía no tiene One pages.</p>'; return; }
+  const { c, d, src, end } = D;
+  b.innerHTML = `<div class="kpis ctmini" style="margin:12px 0 0"><div class="kpi"><span>Siniestralidad a ${esc(ymLong(d.periodo))}</span><strong>${semPill(c.acum, d)}</strong></div><div class="kpi"><span>Proyección al cierre</span><strong>${pctTxt(c.proy)}</strong></div>
+    <div class="kpi"><span>Uso de red</span><strong>${stHas(d.red) ? Math.round(num(d.red)) + '%' : '—'}</strong></div><div class="kpi"><span>Asegurados</span><strong>${num(d.tit) + num(d.dep)}</strong></div></div>
+   <p class="small muted" style="margin:8px 0 0">Sale de ${src.length} One page${src.length === 1 ? '' : 's'} (${src.map(s => stMes(s.d.periodo)).join(', ')}).${d.periodo < end ? ` <b>Ojo:</b> el último One page es de ${ymLong(d.periodo)} y el trimestre cierra en ${ymLong(end)}.` : ''}</p>`;
+}
+function stDrawDg() {
+  const x = ST.d, b = $('#st_dg'); if (!b) return;
+  b.innerHTML = x.diag.length ? `<div class="tbl"><table class="optbl"><thead><tr><th>Diagnóstico</th><th class="r">Titular</th><th class="r">Dependiente</th><th class="r">Total</th><th class="r">Reclamos</th><th class="r">Personas</th><th></th></tr></thead><tbody>${x.diag.map((r, i) => `<tr>
+    <td style="min-width:200px"><input data-dg="${i}|n" value="${esc(r.n)}" placeholder="Diagnóstico"></td><td><input inputmode="decimal" data-dg="${i}|tit" value="${esc(r.tit ?? '')}"></td><td><input inputmode="decimal" data-dg="${i}|dep" value="${esc(r.dep ?? '')}"></td>
+    <td class="r" data-dgt="${i}" style="white-space:nowrap"></td><td><input type="number" min="0" data-dg="${i}|rec" value="${esc(r.rec ?? '')}"></td><td><input type="number" min="0" data-dg="${i}|per" value="${esc(r.per ?? '')}"></td>
+    <td><button class="lnk red" data-st="dgDel" data-i="${i}" aria-label="Quitar">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Sin diagnósticos. Agrégalos o tráelos de los One pages.</p>';
+  stDgTotals();
+}
+function stDgTotals() {
+  const x = ST.d, cur = stCur(x);
+  x.diag.forEach((r, i) => { const td = document.querySelector(`[data-dgt="${i}"]`); if (!td) return;
+    td.innerHTML = stHas(r.tit) || stHas(r.dep) ? stMon(cur, num(r.tit) + num(r.dep)) : r.ref ? `<span class="muted" title="Monto acumulado de los One pages">${stMon(cur, r.ref)}</span>` : '—'; });
+}
+function stDrawPies() {
+  const x = ST.d, cur = stCur(x), p = (a, b, la, lb) => a + b > 0 ? `${la} ${pctTxt(a / (a + b))} · ${lb} ${pctTxt(b / (a + b))} · Total ${stMon(cur, a + b)}` : '';
+  const a = $('#st_aseg'), b = $('#st_util'); if (!a) return;
+  a.textContent = p(num(x.aseg.col), num(x.aseg.dep), 'Colaborador', 'Dependiente'); b.textContent = p(num(x.util.dir), num(x.util.reem), 'Pago directo', 'Reembolso');
+}
+function stDrawAna() {
+  const x = ST.d, b = $('#st_ana'); if (!b) return;
+  b.innerHTML = x.ana.length ? x.ana.map((t, i) => `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:8px"><b class="muted" style="padding-top:10px;min-width:22px">${pad(i + 1)}</b><textarea rows="2" data-an="${i}" style="flex:1">${esc(t)}</textarea><button class="lnk red" data-st="anaDel" data-i="${i}" style="padding-top:10px" aria-label="Quitar">✕</button></div>`).join('')
+    : '<p class="small muted">Sin frases todavía. Usa «Proponer frases con los datos» o agrega una.</p>';
+}
+function stDrawPlan() {
+  const x = ST.d, b = $('#st_plan'); if (!b) return;
+  const sug = ST_PLAN.filter(t => !x.plan.includes(t));
+  b.innerHTML = (x.plan.length ? x.plan.map((t, i) => `<div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><b class="muted" style="min-width:22px">${pad(i + 1)}</b><input data-pl="${i}" value="${esc(t)}" style="flex:1"><button class="lnk red" data-st="planDel" data-i="${i}" aria-label="Quitar">✕</button></div>`).join('') : '<p class="small muted">Sin acciones todavía.</p>')
+    + (sug.length && x.plan.length < 8 ? `<p class="small muted" style="margin:12px 0 6px">Sugerencias (clic para agregar):</p><div class="chips" style="margin:0">${sug.map(t => `<button class="chip" data-st="planSug" data-k="${ST_PLAN.indexOf(t)}">+ ${esc(t)}</button>`).join('')}</div>` : '');
+}
+const stAv = (c, s) => c.foto ? `<img src="${esc(c.foto)}" alt="" style="width:${s}px;height:${s}px;border-radius:50%;object-fit:cover;flex:none">` : `<span class="av" style="width:${s}px;height:${s}px;flex:none">${esc(initials(c.nombre))}</span>`;
+function stDrawCon() {
+  const x = ST.d, b = $('#st_con'); if (!b) return;
+  const act = ST.con.filter(c => c.estado !== 'Retirado' || x.con.includes(c.id));
+  b.innerHTML = act.length ? act.map(c => `<label class="chk" style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><input type="checkbox" data-cn="${c.id}" ${x.con.includes(c.id) ? 'checked' : ''}>${stAv(c, 36)}<span><strong>${esc(c.nombre)}</strong><span class="small muted">${c.puesto ? ' · ' + esc(c.puesto) : ''}</span></span></label>`).join('')
+    : `<p class="small muted">Todavía no hay contactos. ${isGestor() ? 'Agrégalos con el botón «Contactos» de la lista.' : 'Pídele a Anthony o a Ian que los agreguen.'}</p>`;
+}
+function stInput(e) {
+  const x = ST.d; if (!x || !$('#st_src')) return;
+  const t = e.target, k = t.dataset.sf;
+  if (k) {
+    const v = t.value;
+    if (k === 'cid') { if (e.type !== 'change') return; x.cid = v ? +v : null; x.cliente = S.clients.find(c => c.id === x.cid)?.nombre || ''; x.inicio = ''; x.tri = 0; if (!stManual(x)) x.diag = []; x.con = []; stDefaults(x); stDrawAll(); return; }
+    if (k === 'inicio') { if (e.type !== 'change') return; x.inicio = v; x.tri = 0; stDefaults(x); stDrawAll(); return; }
+    if (k === 'tri') { if (e.type !== 'change') return; x.tri = +v; if (!stManual(x)) stFillDiag(x); stDrawSrc(); stDrawDg(); return; }
+    if (k.includes('.')) { const [a, b] = k.split('.'); x[a][b] = v; stDrawPies(); return; }
+    x[k] = v; return;
+  }
+  if (t.dataset.dg) { const [i, f] = t.dataset.dg.split('|'); x.diag[+i][f] = t.value; stDgTotals(); return; }
+  if (t.dataset.an !== undefined) { x.ana[+t.dataset.an] = t.value; return; }
+  if (t.dataset.pl !== undefined) { x.plan[+t.dataset.pl] = t.value; return; }
+  if (t.dataset.cn !== undefined && e.type === 'change') {
+    const id = +t.dataset.cn;
+    if (t.checked) { if (x.con.length >= 3) { t.checked = false; toast('Caben 3 contactos como máximo.'); return; } if (!x.con.includes(id)) x.con.push(id); }
+    else x.con = x.con.filter(c => c !== id);
+  }
+}
+async function stSave(btn) {
+  const x = ST.d, err = m => { $('#st_err').textContent = m; $('#sheet').scrollTop = 0; };
+  if (!x.cid) return err('Escoge el cliente.');
+  if (!x.inicio || !x.tri) return err('Escoge el año póliza y el trimestre.');
+  if (!stData(x.cid, x.inicio, x.tri)) return err('Ese trimestre todavía no tiene One pages.');
+  const dup = ST.items.find(i => i.id !== ST.editId && i.estado !== 'Retirado' && i.cid === x.cid && i.inicio === x.inicio && i.tri === +x.tri);
+  if (dup) return err(`Ya hay una presentación de ${x.cliente} para ese trimestre. Ábrela desde la lista para editarla.`);
+  x.ana = x.ana.map(s => (s || '').trim()).filter(Boolean); x.plan = x.plan.map(s => (s || '').trim()).filter(Boolean); x.diag = x.diag.filter(r => (r.n || '').trim());
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  const fields = { Title: `${x.cliente} T${x.tri} ${x.inicio}`, Cliente: x.cliente, ClienteId: x.cid, Inicio: x.inicio, Trimestre: +x.tri, Datos: JSON.stringify(x), Estado: 'Activo' };
+  try {
+    if (ST.editId) await gx('PATCH', `${ST.lp.st}/items/${ST.editId}/fields`, fields); else ST.editId = +(await gx('POST', `${ST.lp.st}/items`, { fields })).id;
+    const it = ST.items.find(i => i.id === ST.editId), o = { id: ST.editId, cliente: x.cliente, cid: x.cid, inicio: x.inicio, tri: +x.tri, estado: 'Activo', d: JSON.parse(JSON.stringify(x)), modified: Date.now(), modBy: G.me?.displayName || '', by: it?.by || G.me?.displayName || '' };
+    if (it) Object.assign(it, o); else ST.items.push(o);
+    toast('Presentación guardada.'); return true;
+  } catch (e) { btn.disabled = false; btn.textContent = 'Guardar'; err('No se pudo guardar: ' + errMsg(e)); return false; }
+}
+
+/* ---------- contactos (Ian y Anthony) ---------- */
+function stConList() {
+  const act = ST.con.filter(c => c.estado !== 'Retirado');
+  openDrawer(`<header><div><div class="small muted">Siniestralidad trimestral</div><h2>Contactos</h2></div><button class="lnk" data-act="close">Cerrar</button></header><div class="body">
+   <div class="info">Salen en la diapositiva de contactos. Los que tienen «Sale siempre» se ponen solos en cada presentación nueva, junto con el ejecutivo del cliente (si tiene un contacto con su mismo correo).</div>
+   ${act.length ? act.map(c => `<div style="display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">${stAv(c, 44)}<div style="flex:1;min-width:0"><strong>${esc(c.nombre)}</strong>${c.siempre ? ' <span class="pill ok">Sale siempre</span>' : ''}<p class="small muted" style="margin:2px 0 0;overflow-wrap:anywhere">${esc([c.puesto, c.correo, c.tel].filter(Boolean).join(' · '))}</p></div><button class="btn sm" data-st="conEdit" data-id="${c.id}">Editar</button></div>`).join('') : '<p class="empty">Todavía no hay contactos.</p>'}
+  </div><footer><button class="btn" data-act="close">Cerrar</button><button class="btn primary" data-st="conNew">+ Agregar contacto</button></footer>`);
+}
+function stConForm(c) {
+  ST.cd = c ? { id: c.id, foto: c.foto } : { id: null, foto: '' };
+  const x = c || { nombre: '', puesto: '', correo: '', tel: '', siempre: false, orden: 0 };
+  openDrawer(`<header><div><div class="small muted">Contactos</div><h2>${c ? esc(c.nombre) : 'Nuevo contacto'}</h2></div><button class="lnk" data-st="conBack">← Volver</button></header><div class="body"><p class="err" id="ferr"></p>
+   ${c ? '' : `<label class="f"><span>Copiar de una persona de la agenda (opcional)</span>${sel('id="cn_u"', S.users.filter(u => u.activo).map(u => [u.correo, u.nombre]), '', '—')}</label>`}
+   <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><span id="cn_ph">${stAv({ nombre: x.nombre || '?', foto: ST.cd.foto }, 72)}</span><label class="btn sm">Subir foto<input type="file" accept="image/*" id="cn_f" hidden></label><button class="lnk red" data-st="conNoPh">Quitar foto</button></div>
+   <label class="f"><span>Nombre</span><input id="cn_n" value="${esc(x.nombre)}"></label>
+   <label class="f"><span>Puesto</span><input id="cn_p" value="${esc(x.puesto)}" placeholder="Ej.: Ejecutiva técnica"></label>
+   <div class="two"><label class="f"><span>Correo</span><input id="cn_c" value="${esc(x.correo)}"></label><label class="f"><span>Teléfono</span><input id="cn_t" value="${esc(x.tel)}" placeholder="8308-1437"></label></div>
+   <div class="two"><label class="chk" style="align-self:center"><input type="checkbox" id="cn_s" ${x.siempre ? 'checked' : ''}> Sale siempre</label><label class="f"><span>Orden (los más bajos van primero)</span><input type="number" id="cn_o" value="${esc(x.orden || 0)}"></label></div>
+  </div><footer>${c ? '<button class="lnk red" data-st="conDel" style="margin-right:auto">Quitar</button>' : ''}<button class="btn" data-st="conBack">Cancelar</button><button class="btn primary" data-st="conSave">Guardar</button></footer>`);
+  $('#cn_f').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    try { ST.cd.foto = await stPhoto(f); $('#cn_ph').innerHTML = stAv({ nombre: $('#cn_n').value || '?', foto: ST.cd.foto }, 72); $('#ferr').textContent = ''; } catch (er) { $('#ferr').textContent = 'No se pudo leer la imagen. Prueba con una foto JPG o PNG.'; } };
+  const u = $('#cn_u'); if (u) u.onchange = () => { const p = S.users.find(k => k.correo === u.value); if (p) { $('#cn_n').value = p.nombre; $('#cn_c').value = p.correo; } };
+}
+async function stPhoto(file) {   // recorta al centro en cuadrado y la achica para guardarla en la lista
+  const url = await new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = ko; fr.readAsDataURL(file); });
+  const im = new Image(); im.src = url; await im.decode();
+  const s = Math.min(im.width, im.height), cv = document.createElement('canvas'); cv.width = cv.height = 240;
+  const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 240, 240); ctx.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 240, 240);
+  let q = 0.85, out = cv.toDataURL('image/jpeg', q); while (out.length > 45000 && q > 0.4) { q -= 0.1; out = cv.toDataURL('image/jpeg', q); }
+  return out;
+}
+async function stConSave(btn) {
+  const c = ST.cd, err = m => { $('#ferr').textContent = m; };
+  const o = { nombre: $('#cn_n').value.trim(), puesto: $('#cn_p').value.trim(), correo: lc($('#cn_c').value), tel: $('#cn_t').value.trim(), siempre: $('#cn_s').checked, orden: +$('#cn_o').value || 0, foto: c.foto || '' };
+  if (!o.nombre) return err('Escribe el nombre.');
+  if (o.correo && !isEmail(o.correo)) return err('El correo no parece válido.');
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  try {
+    const f = { Title: o.nombre, Puesto: o.puesto, Correo: o.correo, Telefono: o.tel, Foto: o.foto, Siempre: o.siempre, Orden: o.orden, Estado: 'Activo' };
+    if (c.id) await gx('PATCH', `${ST.lp.con}/items/${c.id}/fields`, f); else c.id = +(await gx('POST', `${ST.lp.con}/items`, { fields: f })).id;
+    const ex = ST.con.find(k => k.id === c.id), n = { ...o, id: c.id, estado: 'Activo' };
+    if (ex) Object.assign(ex, n); else ST.con.push(n);
+    stSortCon(); toast('Contacto guardado.'); stConList();
+  } catch (e) { btn.disabled = false; btn.textContent = 'Guardar'; err('No se pudo guardar: ' + errMsg(e)); }
+}
+
+/* ---------- PowerPoint ---------- */
+async function stPpt(x) {
+  const D = stData(x.cid, x.inicio, x.tri); if (!D) throw new Error('ese trimestre todavía no tiene One pages');
+  if (!window.PptxGenJS) await loadScript('https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js');
+  const [lgG, lgC] = await Promise.all([dataWithSize(LOGO_GG), opLogoData(+x.cid).catch(() => null)]);
+  const { d, c } = D, cur = d.moneda || 'US$', cli = (d.razon || x.cliente || '').trim();
+  const P = new window.PptxGenJS(); P.layout = 'LAYOUT_WIDE'; P.author = G.me?.displayName || 'Grupo Garrett'; P.company = 'Garrett Unicen Corredora de Seguros'; P.title = `Análisis de siniestralidad · ${x.cliente}`;
+  const F = 'DM Sans', INK = '10242B', TEAL = '0E6375', BLUE = '1F5FAD', MUT = '4B5B61', MUT2 = '7C8C91', LINE = 'D5DDE0', SOFT = 'DCEBED', ZEB = 'F1F5F6', BG = 'FAFAF9', W = 13.333;
+  const SEM = { v: '2E7D4F', a: 'C08A00', r: 'B3242D' }, semC = v => SEM[semOf(v, d)] || INK;
+  const img = o => o.src.replace(/^data:/, ''), fitI = (im, mw, mh) => { const k = Math.min(mw / im.w, mh / im.h); return { w: im.w * k, h: im.h * k }; };
+  const iniL = `${stMes(x.inicio)} ${x.inicio.slice(0, 4)}`, corte = d.periodo, perL = `${iniL} – ${stMes(corte)} ${corte.slice(0, 4)}`;
+  const ren = d.renov ? d.renov.split('-').reverse().join('/') : '';
+  const T = (s, t, o) => s.addText(t, { fontFace: F, color: INK, margin: 0, valign: 'top', ...o });
+  const ln = (s, x1, y1, w, h, col = LINE, wd = 0.75) => s.addShape(P.ShapeType.line, { x: x1, y: y1, w, h, line: { color: col, width: wd } });
+  const card = (s, x1, y1, w, h, fill = 'FFFFFF', line = LINE) => s.addShape(P.ShapeType.roundRect, { x: x1, y: y1, w, h, fill: { color: fill }, line: { color: line, width: 0.75 }, rectRadius: 0.08 });
+  const pcT = v => pctTxt(v), year = new Date().getFullYear();
+  let n = 1;
+  function slide(title, kicker) {
+    const s = P.addSlide(); s.background = { color: BG }; n++;
+    let xr = W - 0.6;
+    if (lgC) { const f = fitI(lgC, 1.4, 0.4); xr -= f.w; s.addImage({ data: img(lgC), x: xr, y: 0.42 + (0.4 - f.h) / 2, w: f.w, h: f.h }); xr -= 0.22; ln(s, xr, 0.44, 0, 0.36); xr -= 0.22; }
+    const g = fitI(lgG, 1.55, 0.32); s.addImage({ data: img(lgG), x: xr - g.w, y: 0.42 + (0.4 - g.h) / 2, w: g.w, h: g.h });
+    ln(s, 0.6, 0.61, 0.32, 0, BLUE, 1.25);
+    T(s, kicker, { x: 1.02, y: 0.5, w: 7, h: 0.24, fontSize: 10.5, bold: true, color: BLUE });
+    T(s, title, { x: 0.6, y: 0.84, w: 9.6, h: 0.7, fontSize: 30 });
+    ln(s, 0.6, 6.98, W - 1.2, 0);
+    T(s, `Análisis de siniestralidad · ${x.cliente} · Trimestre ${x.tri} (${perL})`, { x: 0.6, y: 7.07, w: 8, h: 0.22, fontSize: 9, color: MUT2 });
+    T(s, `© ${year} Garrett Unicen Corredora de Seguros      ${n}`, { x: W - 6.6, y: 7.07, w: 6, h: 0.22, fontSize: 9, color: MUT2, align: 'right' });
+    return s;
+  }
+  // 1) Portada
+  { const s = P.addSlide(); s.background = { color: BG };
+    s.addShape(P.ShapeType.rect, { x: 8.6, y: 0, w: W - 8.6, h: 7.5, fill: { color: TEAL }, line: { color: TEAL, width: 0 } });
+    s.addShape(P.ShapeType.rect, { x: 8.53, y: 0, w: 0.07, h: 7.5, fill: { color: BLUE }, line: { color: BLUE, width: 0 } });
+    const g = fitI(lgG, 2.0, 0.42); s.addImage({ data: img(lgG), x: 0.85, y: 0.74, w: g.w, h: g.h });
+    if (lgC) { ln(s, 0.85 + g.w + 0.28, 0.7, 0, 0.5); const f = fitI(lgC, 1.9, 0.5); s.addImage({ data: img(lgC), x: 0.85 + g.w + 0.56, y: 0.7 + (0.5 - f.h) / 2, w: f.w, h: f.h }); }
+    ln(s, 0.85, 2.43, 0.35, 0, BLUE, 1.25);
+    T(s, cli, { x: 1.32, y: 2.31, w: 6.9, h: 0.26, fontSize: 12, bold: true, color: BLUE });
+    T(s, 'Análisis de siniestralidad', { x: 0.85, y: 2.7, w: 7.4, h: 1.95, fontSize: 52, lineSpacingMultiple: 0.95 });
+    T(s, `${d.ramo || 'Gastos médicos colectivo'} · Informe del trimestre ${x.tri} del año póliza`, { x: 0.85, y: 4.75, w: 7.3, h: 0.75, fontSize: 16, color: MUT });
+    ln(s, 0.85, 6.15, 7.35, 0);
+    s.addText([{ text: 'Periodo ', options: { bold: true } }, { text: perL + '        ' }, { text: 'Renovación ', options: { bold: true } }, { text: (ren || '—') + '        ' }, { text: 'Corredora ', options: { bold: true } }, { text: 'Garrett Unicen' }],
+      { x: 0.85, y: 6.3, w: 7.5, h: 0.3, fontFace: F, fontSize: 11, color: INK, margin: 0 });
+    const stat = (y, lab, val, sub) => { T(s, lab, { x: 9.2, y, w: 3.6, h: 0.26, fontSize: 11, bold: true, color: 'BFE0E6' }); T(s, val, { x: 9.2, y: y + 0.3, w: 3.6, h: 0.66, fontSize: 34, color: 'FFFFFF' }); T(s, sub, { x: 9.2, y: y + 1.0, w: 3.6, h: 0.26, fontSize: 11, color: 'D3E6E9' }); };
+    stat(1.3, 'Siniestralidad acumulada', pcT(c.acum), `a ${ymLong(corte)}`);
+    ln(s, 9.2, 2.85, 3.55, 0, '3E8494');
+    stat(3.1, 'Proyección al cierre', pcT(c.proy), `punto de equilibrio ${Math.round(num(d.eq))}%`);
+    ln(s, 9.2, 4.65, 3.55, 0, '3E8494');
+    stat(4.9, 'Aseguradora', d.aseguradora || '—', d.poliza ? `Póliza ${d.poliza}` : ' ');
+  }
+  // 2) Siniestralidad a la fecha
+  { const s = slide(`Siniestralidad a ${ymLong(corte)}`, 'Resultados del año póliza');
+    card(s, 0.6, 1.85, 4.9, 1.95);
+    T(s, 'Siniestralidad actual', { x: 0.85, y: 2.05, w: 4, h: 0.26, fontSize: 11, bold: true, color: MUT });
+    T(s, pcT(c.acum), { x: 0.85, y: 2.34, w: 4, h: 0.95, fontSize: 54, bold: true, color: semC(c.acum) });
+    T(s, `Acumulada desde ${iniL} · equilibrio ${Math.round(num(d.eq))}%`, { x: 0.85, y: 3.36, w: 4.5, h: 0.26, fontSize: 10, color: MUT2 });
+    const mini = (x1, y1, w, h, lab, val, col) => { card(s, x1, y1, w, h); T(s, lab, { x: x1 + 0.12, y: y1 + 0.13, w: w - 0.2, h: 0.36, fontSize: 8.5, bold: true, color: MUT }); T(s, val, { x: x1 + 0.14, y: y1 + h - 0.6, w: w - 0.28, h: 0.48, fontSize: 22, color: col || INK }); };
+    const w3 = (4.9 - 0.3) / 3, tit = num(d.tit), dep = num(d.dep), w4 = (4.9 - 0.45) / 4;
+    mini(0.6, 3.97, w3, 1.2, 'Proyectada al cierre', pcT(c.proy), semC(c.proy));
+    mini(0.6 + w3 + 0.15, 3.97, w3, 1.2, 'Uso de titular', stHas(x.usoTit) ? Math.round(num(x.usoTit)) + '%' : '—');
+    mini(0.6 + 2 * (w3 + 0.15), 3.97, w3, 1.2, 'Uso de red', stHas(d.red) ? Math.round(num(d.red)) + '%' : '—');
+    [['Titulares', tit], ['Dependientes', dep], ['Asegurados', tit + dep], ['Edad promedio', stHas(d.edad) ? Math.round(num(d.edad)) : '—']].forEach(([l, v], i) => mini(0.6 + i * (w4 + 0.15), 5.32, w4, 1.3, l, String(v)));
+    card(s, 5.75, 1.85, 6.98, 4.77);
+    T(s, 'Comportamiento del año póliza', { x: 6.0, y: 2.03, w: 6, h: 0.3, fontSize: 13, bold: true });
+    T(s, 'Siniestralidad de cada mes, acumulada y punto de equilibrio', { x: 6.0, y: 2.34, w: 6.5, h: 0.26, fontSize: 10, color: MUT2 });
+    const done = c.rows.filter(r => !r.future), labs = done.map(r => `${stMes(r.ym)} ${r.ym.slice(2, 4)}`), v3 = a => isFinite(a) ? Math.round(a * 1000) / 1000 : 0;
+    if (done.length) s.addChart(P.ChartType.line, [
+      { name: 'Del mes', labels: labs, values: done.map(r => v3(r.ratio)) },
+      { name: 'Acumulada', labels: labs, values: done.map(r => v3(r.acum)) },
+      { name: 'Punto de equilibrio', labels: labs, values: done.map(() => num(d.eq) / 100) }],
+      { x: 5.9, y: 2.65, w: 6.7, h: 3.85, chartColors: ['8CC3CF', TEAL, 'C0392B'], lineSize: 2, lineDataSymbol: 'circle', lineDataSymbolSize: 6,
+        valAxisLabelFormatCode: '0%', valAxisLabelFontSize: 9, catAxisLabelFontSize: 9, valAxisLabelColor: MUT2, catAxisLabelColor: MUT2, valAxisLabelFontFace: F, catAxisLabelFontFace: F,
+        valGridLine: { color: 'E6ECEE', size: 0.5 }, catAxisLineShow: false, valAxisLineShow: false, showLegend: true, legendPos: 'b', legendFontSize: 9, legendFontFace: F, legendColor: MUT });
+  }
+  // 3) Diagnósticos de mayor impacto (acumulado de los One pages)
+  const top = D.diag.slice(0, 8);
+  if (top.length) { const s = slide('Diagnósticos de mayor impacto', `Acumulado de los One pages · ${perL}`);
+    const tot = D.diag.reduce((a, g) => a + g.m, 0);
+    card(s, 0.6, 1.85, 8.4, 4.77);
+    s.addChart(P.ChartType.bar, [{ name: 'Monto', labels: top.map(g => g.n), values: top.map(g => Math.round(g.m * 100) / 100) }],
+      { x: 0.75, y: 2.0, w: 8.1, h: 4.5, barDir: 'bar', catAxisOrientation: 'maxMin', chartColors: [TEAL], barGapWidthPct: 55, showValue: true, dataLabelFormatCode: `"${cur}"#,##0`,
+        dataLabelFontSize: 10, dataLabelFontFace: F, dataLabelColor: INK, dataLabelPosition: 'outEnd', valAxisHidden: true, valGridLine: { style: 'none' }, catAxisLabelFontSize: 10.5, catAxisLabelFontFace: F,
+        catAxisLabelColor: INK, catAxisLineShow: false, showLegend: false });
+    card(s, 9.3, 1.85, 3.43, 4.77, TEAL, TEAL);
+    T(s, 'Monto acumulado', { x: 9.55, y: 2.1, w: 3, h: 0.26, fontSize: 11, bold: true, color: 'BFE0E6' });
+    T(s, stMon(cur, tot, 0), { x: 9.55, y: 2.4, w: 3, h: 0.6, fontSize: 26, color: 'FFFFFF' });
+    T(s, 'en los diagnósticos reportados', { x: 9.55, y: 3.02, w: 3, h: 0.26, fontSize: 10, color: 'D3E6E9' });
+    top.slice(0, 3).forEach((g, i) => { const y = 3.55 + i * 0.95; ln(s, 9.55, y, 2.95, 0, '3E8494'); T(s, pcT(g.m / (tot || 1)), { x: 9.55, y: y + 0.13, w: 1.0, h: 0.45, fontSize: 22, bold: true, color: 'FFFFFF' }); T(s, g.n, { x: 10.6, y: y + 0.15, w: 1.95, h: 0.65, fontSize: 10, color: 'D3E6E9' }); });
+  }
+  // 4) Detalle por diagnóstico
+  const rows = stDgRows(x);
+  if (rows.length) { const s = slide('Detalle por diagnóstico', 'Montos pagados en el periodo');
+    const al = j => j ? (j >= 4 ? 'center' : 'right') : 'left';
+    const hd = ['Diagnóstico', 'Titular', 'Dependiente', 'Total', 'Reclamos', 'Personas'].map((t, j) => ({ text: t, options: { bold: true, color: 'FFFFFF', fill: { color: TEAL }, align: j ? 'center' : 'left' } }));
+    const body = rows.map((r, i) => [r.n, r.has ? stMon(cur, r.tit) : '—', r.has ? stMon(cur, r.dep) : '—', stMon(cur, r.total), r.rec ? String(r.rec) : '—', r.per ? String(r.per) : '—']
+      .map((t, j) => ({ text: t, options: { fill: { color: i % 2 ? ZEB : 'FFFFFF' }, align: al(j), bold: j === 3 } })));
+    const sum = k => rows.reduce((a, r) => a + r[k], 0);
+    const foot = ['Total', stMon(cur, sum('tit')), stMon(cur, sum('dep')), stMon(cur, sum('total')), String(sum('rec')), ''].map((t, j) => ({ text: t, options: { bold: true, fill: { color: SOFT }, align: al(j) } }));
+    s.addTable([hd, ...body, foot], { x: 0.6, y: 1.85, w: W - 1.2, colW: [4.33, 1.7, 1.7, 1.9, 1.25, 1.25], fontFace: F, fontSize: rows.length > 9 ? 10 : 11, color: INK,
+      border: { type: 'solid', pt: 0.5, color: LINE }, rowH: Math.min(0.42, 4.95 / (rows.length + 2)), valign: 'middle', margin: [0.03, 0.1, 0.03, 0.1] });
+  }
+  // 5 y 6) Tipo de asegurado y tipo de utilización
+  const pie = (title, kick, a, b) => { const tot = a[1] + b[1]; if (!(tot > 0)) return; const s = slide(title, kick);
+    const hd = ['Relación', 'Monto', '% del total pagado'].map((t, j) => ({ text: t, options: { bold: true, color: 'FFFFFF', fill: { color: TEAL }, align: j ? 'center' : 'left' } }));
+    const r = (l, v, i) => [l, stMon(cur, v), pcT(v / tot)].map((t, j) => ({ text: t, options: { fill: { color: i % 2 ? ZEB : 'FFFFFF' }, align: j ? 'center' : 'left' } }));
+    const ft = ['Total', stMon(cur, tot), '100%'].map((t, j) => ({ text: t, options: { bold: true, fill: { color: SOFT }, align: j ? 'center' : 'left' } }));
+    s.addTable([hd, r(a[0], a[1], 0), r(b[0], b[1], 1), ft], { x: 0.6, y: 2.05, w: 6.3, colW: [2.2, 2.3, 1.8], fontFace: F, fontSize: 12, color: INK, border: { type: 'solid', pt: 0.5, color: LINE }, rowH: 0.5, valign: 'middle', margin: [0.03, 0.12, 0.03, 0.12] });
+    const big = a[1] >= b[1] ? a : b;
+    T(s, pcT(big[1] / tot), { x: 0.6, y: 4.6, w: 3, h: 0.85, fontSize: 44, bold: true, color: TEAL });
+    T(s, `del monto pagado corresponde a ${big[2]}.`, { x: 0.6, y: 5.5, w: 6, h: 0.5, fontSize: 14, color: MUT });
+    card(s, 7.3, 1.85, 5.43, 4.77);
+    s.addChart(P.ChartType.doughnut, [{ name: title, labels: [a[0], b[0]], values: [Math.round(a[1] * 100) / 100, Math.round(b[1] * 100) / 100] }],
+      { x: 7.45, y: 2.0, w: 5.13, h: 4.5, holeSize: 58, chartColors: [TEAL, BLUE], showPercent: true, showValue: false, showLegend: true, legendPos: 'b', legendFontSize: 11, legendFontFace: F, legendColor: MUT,
+        dataLabelColor: 'FFFFFF', dataLabelFontSize: 12, dataLabelFontBold: true, dataLabelFontFace: F });
+  };
+  pie('Detalle por tipo de asegurado', '¿Quién usa el seguro?', ['Colaborador', num(x.aseg.col), 'colaboradores'], ['Dependiente', num(x.aseg.dep), 'dependientes']);
+  pie('Detalle por tipo de utilización', '¿Cómo se pagaron los reclamos?', ['Pago directo', num(x.util.dir), 'pago directo'], ['Reembolso', num(x.util.reem), 'reembolsos']);
+  // 7) Análisis de la información
+  const ana = (x.ana || []).map(t => (t || '').trim()).filter(Boolean).slice(0, 6);
+  if (ana.length) { const s = slide('Análisis de la información', 'Lo que dicen los números'), h = Math.min(0.85, 4.9 / ana.length);
+    ana.forEach((t, i) => { const y = 1.9 + i * h; T(s, pad(i + 1), { x: 0.6, y: y + 0.05, w: 0.8, h: 0.5, fontSize: 22, color: BLUE }); T(s, t, { x: 1.5, y: y + 0.1, w: W - 2.1, h: h - 0.18, fontSize: 14 }); if (i < ana.length - 1) ln(s, 1.5, y + h - 0.03, W - 2.1, 0); });
+  }
+  // 8) Plan de acción
+  const plan = (x.plan || []).map(t => (t || '').trim()).filter(Boolean).slice(0, 8);
+  if (plan.length) { const s = slide('Plan de acción', 'Próximos pasos recomendados');
+    const cols = Math.min(4, plan.length), rowsN = Math.ceil(plan.length / 4), cw = (W - 1.2 - (cols - 1) * 0.25) / cols, ch = rowsN > 1 ? 2.3 : 3.2;
+    plan.forEach((t, i) => { const x1 = 0.6 + (i % 4) * (cw + 0.25), y1 = 1.95 + Math.floor(i / 4) * (ch + 0.25), col = i % 2 ? BLUE : TEAL;
+      card(s, x1, y1, cw, ch); s.addShape(P.ShapeType.rect, { x: x1, y: y1 + 0.28, w: 0.06, h: 0.5, fill: { color: col }, line: { color: col, width: 0 } });
+      T(s, pad(i + 1), { x: x1 + 0.28, y: y1 + 0.24, w: 1, h: 0.55, fontSize: 24, bold: true, color: col });
+      T(s, t, { x: x1 + 0.28, y: y1 + 0.95, w: cw - 0.5, h: ch - 1.15, fontSize: 13 }); });
+  }
+  // 9) Contactos
+  { const s = slide('Contactos', 'Estamos para servirle'), cons = (x.con || []).map(id => ST.con.find(k => k.id === id)).filter(Boolean).slice(0, 3);
+    s.addText([{ text: 'La información mensual se puede consultar en GEV: ' }, { text: 'gev.garrettbrokers.com', options: { bold: true, color: BLUE, hyperlink: { url: 'https://gev.garrettbrokers.com' } } }],
+      { x: 0.6, y: 1.75, w: 11, h: 0.35, fontFace: F, fontSize: 14, color: INK, margin: 0 });
+    if (cons.length) { const cw = 3.6, gap = 0.45, x0 = (W - (cons.length * cw + (cons.length - 1) * gap)) / 2;
+      cons.forEach((k, i) => { const x1 = x0 + i * (cw + gap), y1 = 2.4, ph = 1.3, px = x1 + cw / 2 - ph / 2; card(s, x1, y1, cw, 3.55);
+        if (k.foto) s.addImage({ data: k.foto.replace(/^data:/, ''), x: px, y: y1 + 0.3, w: ph, h: ph, rounding: true });
+        else { s.addShape(P.ShapeType.ellipse, { x: px, y: y1 + 0.3, w: ph, h: ph, fill: { color: SOFT }, line: { color: SOFT, width: 0 } }); T(s, initials(k.nombre), { x: px, y: y1 + 0.3, w: ph, h: ph, fontSize: 28, bold: true, color: TEAL, align: 'center', valign: 'middle' }); }
+        T(s, k.nombre, { x: x1 + 0.2, y: y1 + 1.8, w: cw - 0.4, h: 0.36, fontSize: 15, bold: true, align: 'center' });
+        T(s, k.puesto || '', { x: x1 + 0.2, y: y1 + 2.16, w: cw - 0.4, h: 0.3, fontSize: 11, color: MUT, align: 'center' });
+        if (k.correo) s.addText([{ text: k.correo, options: { hyperlink: { url: 'mailto:' + k.correo } } }], { x: x1 + 0.2, y: y1 + 2.6, w: cw - 0.4, h: 0.3, fontFace: F, fontSize: 11, color: BLUE, align: 'center', margin: 0, valign: 'top' });
+        T(s, k.tel || '', { x: x1 + 0.2, y: y1 + 2.95, w: cw - 0.4, h: 0.3, fontSize: 11, align: 'center' }); }); }
+    T(s, 'Gracias por su tiempo y atención.', { x: 0.6, y: 6.3, w: 9, h: 0.45, fontSize: 20, color: TEAL });
+  }
+  // 10) Aviso legal
+  { const s = slide('Aviso legal', 'Uso de esta información'); card(s, 0.6, 1.85, W - 1.2, 4.85);
+    T(s, ST_LEGAL.map(t => ({ text: t, options: { breakLine: true, paraSpaceAfter: 10 } })), { x: 0.95, y: 2.15, w: W - 1.9, h: 4.4, fontSize: 13, color: MUT }); }
+  await P.writeFile({ fileName: `Siniestralidad ${x.cliente} T${x.tri} ${x.inicio.slice(0, 4)}.pptx`.replace(/[\\/:*?"<>|]/g, '') });
+}
+
+/* ---------- clics del módulo ---------- */
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-st]'); if (!el) return;
+  const a = el.dataset.st, id = +el.dataset.id, it = ST.items.find(i => i.id === id), x = ST.d;
+  if (el.tagName === 'BUTTON') e.preventDefault();
+  switch (a) {
+    case 'reload': ST.open(); break;
+    case 'new': stForm(stBlank()); break;
+    case 'edit': if (it) { const d = { ...stBlank(), ...JSON.parse(JSON.stringify(it.d)) }; stForm(d, it.id); } break;
+    case 'close': closeSheet(); break;
+    case 'save': if (await stSave(el)) { closeSheet(); render(); } break;
+    case 'ppt': { const d = it ? it.d : x; if (!d?.cid || !d.inicio || !d.tri) { toast('Escoge el cliente, el año póliza y el trimestre.'); break; }
+      const t0 = el.textContent; el.disabled = true; el.textContent = 'Armando…';
+      try { await stPpt(d); } catch (er) { console.error(er); toast('No se pudo armar el PowerPoint: ' + errMsg(er), 8000); }
+      el.disabled = false; el.textContent = t0; break; }
+    case 'retire': { const tg = it || ST.items.find(i => i.id === ST.editId); if (!tg || !await ask('¿Retirar esta presentación?', `${tg.cliente} · T${tg.tri}. Queda guardada como retirada y se puede restaurar.`, 'Retirar', true)) break;
+      try { await gx('PATCH', `${ST.lp.st}/items/${tg.id}/fields`, { Estado: 'Retirado' }); tg.estado = 'Retirado'; closeSheet(); render(); toast('Presentación retirada.'); } catch (er) { toast('No se pudo: ' + errMsg(er)); } break; }
+    case 'restore': if (it) { try { await gx('PATCH', `${ST.lp.st}/items/${it.id}/fields`, { Estado: 'Activo' }); it.estado = 'Activo'; render(); toast('Presentación restaurada.'); } catch (er) { toast('No se pudo: ' + errMsg(er)); } } break;
+    case 'toggleOff': ST.showOff = !ST.showOff; render(); break;
+    case 'dgAdd': if (x.diag.length >= 12) { toast('Caben 12 diagnósticos como máximo.'); break; } x.diag.push({ n: '', tit: '', dep: '', rec: '', per: '' }); stDrawDg(); break;
+    case 'dgDel': x.diag.splice(+el.dataset.i, 1); stDrawDg(); break;
+    case 'dgFill': if (stManual(x) && !await ask('¿Traer otra vez los diagnósticos?', 'Se cambia la tabla por los diagnósticos acumulados de los One pages y se borran los montos y cantidades que escribiste.', 'Traer')) break; stFillDiag(x); stDrawDg(); break;
+    case 'anaAdd': if (x.ana.length >= 6) { toast('Caben 6 frases como máximo.'); break; } x.ana.push(''); stDrawAna(); break;
+    case 'anaDel': x.ana.splice(+el.dataset.i, 1); stDrawAna(); break;
+    case 'anaSug': { if (!stData(x.cid, x.inicio, x.tri)) { toast('Primero escoge el cliente y el trimestre.'); break; }
+      if (x.ana.some(s => (s || '').trim()) && !await ask('¿Cambiar las frases?', 'Se reemplazan por frases nuevas calculadas con los datos. Después las puedes editar.', 'Cambiar')) break;
+      x.ana = stSuggest(x); stDrawAna(); break; }
+    case 'planAdd': { const v = $('#st_planNew').value.trim(); if (!v) break; if (x.plan.length >= 8) { toast('Caben 8 acciones como máximo.'); break; } x.plan.push(v); $('#st_planNew').value = ''; stDrawPlan(); break; }
+    case 'planSug': if (x.plan.length >= 8) { toast('Caben 8 acciones como máximo.'); break; } x.plan.push(ST_PLAN[+el.dataset.k]); stDrawPlan(); break;
+    case 'planDel': x.plan.splice(+el.dataset.i, 1); stDrawPlan(); break;
+    case 'cons': stConList(); break;
+    case 'conNew': stConForm(null); break;
+    case 'conEdit': { const c = ST.con.find(k => k.id === id); if (c) stConForm(c); break; }
+    case 'conBack': stConList(); break;
+    case 'conSave': stConSave(el); break;
+    case 'conNoPh': ST.cd.foto = ''; $('#cn_ph').innerHTML = stAv({ nombre: $('#cn_n').value || '?', foto: '' }, 72); break;
+    case 'conDel': { const c = ST.con.find(k => k.id === ST.cd?.id); if (!c || !await ask(`¿Quitar a ${c.nombre}?`, 'Deja de salir en las presentaciones nuevas. Las ya guardadas no cambian.', 'Quitar', true)) break;
+      try { await gx('PATCH', `${ST.lp.con}/items/${c.id}/fields`, { Estado: 'Retirado' }); c.estado = 'Retirado'; stConList(); toast('Contacto quitado.'); } catch (er) { toast('No se pudo: ' + errMsg(er)); } break; }
+  }
+});
 
 /* ---------- íconos (SVG → PNG para el PDF) ---------- */
 const OP_ICONS = {
