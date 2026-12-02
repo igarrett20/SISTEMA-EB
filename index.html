@@ -741,7 +741,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '30/11/2026 d';
+const APP_VER = '02/12/2026 b';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -2182,7 +2182,7 @@ const CT_OPT = {
 };
 const CT_SINI = { verde: 0.65, amarillo: 0.80 };   // semáforo de siniestralidad en la cartera
 const CT = { ready: false, loading: false, err: '', lp: {}, pol: [], mov: [], opo: [], per: [],
-  f: { q: '', ejec: '', aseg: '', tipo: '', ind: '', estado: 'Activa', sort: 'com', dir: -1, group: true }, movYear: '', d: null };
+  f: { q: '', ejec: '', aseg: '', corr: '', tipo: '', ind: '', estado: 'Activa', sort: 'com', dir: -1, group: true }, movYear: '', d: null };
 CT.eje = []; CT.cfgItems = {}; CT.com = { vida: 0.20, gm: 0.10 };   // porcentajes de comisión: se cambian en Cartera › «% de comisión»
 
 /* ---------- utilidades ---------- */
@@ -2275,9 +2275,9 @@ const activas = () => CT.pol.filter(p => p.estado === 'Activa');
 const clientKey = p => p.cid ? 'c' + p.cid : 'n' + ctNorm(p.cliente || p.nombre);
 function ctTotals(list) {
   const prima = list.reduce((a, p) => a + primaOf(p), 0), com = list.reduce((a, p) => a + comisionOf(p), 0);
-  const w = list.filter(p => p.sini !== null && primaOf(p) > 0), wp = w.reduce((a, p) => a + primaOf(p), 0);
+  const w = list.filter(p => p.sini !== null && p.sini !== '' && isFinite(p.sini));   // siniestralidad: promedio simple de las pólizas que tienen el dato
   return { n: list.length, clientes: new Set(list.map(clientKey)).size, prima, com, util: com / 12 * 0.25, aseg: list.reduce((a, p) => a + (+p.aseg || 0), 0),
-    sini: wp ? w.reduce((a, p) => a + p.sini * primaOf(p), 0) / wp : NaN };
+    sini: w.length ? w.reduce((a, p) => a + +p.sini, 0) / w.length : NaN, siniN: w.length };
 }
 const groupSum = (list, keyFn, valFn) => { const m = new Map(); list.forEach(x => { const k = keyFn(x) || 'Sin definir'; m.set(k, (m.get(k) || 0) + valFn(x)); }); return [...m.entries()].map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v); };
 const probOf = e => (CT_OPT.etapas.find(x => x[0] === e) || [0, 0])[1];
@@ -2381,7 +2381,7 @@ function viewCtRes() {
    <div class="hmain"><span>Prima total de la cartera</span><strong>${money0(t.prima)}</strong><small>${t.n} pólizas · ${t.clientes} clientes · ${t.aseg.toLocaleString('en-US')} asegurados</small></div>
    <div class="hk"><span>Comisión anual</span><b>${money0(t.com)}</b><small>20% vida · 10% gastos médicos</small></div>
    <div class="hk"><span>Utilidad mensual</span><b>${money0(t.util)}</b><small>25% de la comisión ÷ 12</small></div>
-   <div class="hk"><span>Siniestralidad</span><b>${pct0(t.sini)} <em class="hs ${sem}">${sem === 'ok' ? 'Sana' : sem === 'pend' ? 'Atención' : 'Alta'}</em></b><small>ponderada por prima</small></div>
+   <div class="hk"><span>Siniestralidad</span><b>${pct0(t.sini)} <em class="hs ${sem}">${sem === 'ok' ? 'Sana' : sem === 'pend' ? 'Atención' : 'Alta'}</em></b><small>promedio de ${t.siniN} póliza${t.siniN === 1 ? '' : 's'}</small></div>
    <div class="hk"><span>Saldo ${y}</span><b class="${neto < 0 ? 'neg' : ''}">${neto < 0 ? '−' : '+'}${money0(Math.abs(neto))}</b><small>en comisión por altas y bajas</small></div>
   </section>
   <div class="ctg">
@@ -2389,6 +2389,11 @@ function viewCtRes() {
    ${panel('Renovaciones de los próximos 12 meses', ctVBars(renM, { label: 'Prima por renovar por mes' }) + `<p class="small muted" style="margin:6px 0 0">Prima que renueva cada mes. Los próximos 3 meses van en color fuerte.</p>`, `<button class="lnk" data-ct="tab" data-k="ct_ren">Calendario</button>`)}
    ${panel('Comisión por ejecutivo', `<div class="ejl">${byEj.map(r => { const ps = act.filter(p => ejecName(p) === r.l), a = ps.reduce((s, p) => s + (+p.aseg || 0), 0);
       return `<div class="ejr" ${tipAttr(`${r.l}\n${ps.length} pólizas · ${a.toLocaleString('en-US')} asegurados\nComisión ${money0(r.v)} · ${pct0(r.v / (t.com || 1))} del total`)}>${avatar(r.l)}<div><div class="ejt"><strong>${esc(r.l)}</strong><b>${money0(r.v)}</b></div><div class="ctbar-t"><i style="width:${r.v / mxE * 100}%"></i></div><small>${ps.length} pólizas · ${a.toLocaleString('en-US')} asegurados · ${pct0(r.v / (t.com || 1))}</small></div></div>`; }).join('')}</div>`)}
+  </div>
+  <div class="ctg2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+   ${panel('Prima por corredor', ctDonut(groupSum(act, p => p.corredor, primaOf), t.prima, 'prima anual', 7), '')}
+   ${panel('Cartera por corredor', (() => { const rows = groupSum(act, p => p.corredor, primaOf); return rows.length ? `<div class="tbl"><table><thead><tr><th>Corredor</th><th class="r">Pólizas</th><th class="r">Prima</th><th class="r">Comisión</th><th class="r">Siniestralidad</th></tr></thead><tbody>${rows.map(r => { const ps = act.filter(p => (p.corredor || 'Sin definir') === r.l), tt = ctTotals(ps);
+      return `<tr class="click" data-ct="corrGo" data-k="${esc(r.l === 'Sin definir' ? '' : r.l)}"><td><strong>${esc(r.l)}</strong></td><td class="r">${tt.n}</td><td class="r">${money0(tt.prima)}</td><td class="r">${money0(tt.com)}</td><td class="r">${siniPill(tt.sini)}</td></tr>`; }).join('')}</tbody></table></div><p class="small muted" style="margin:8px 0 0">Clic en un corredor para ver sus pólizas.</p>` : '<p class="empty">Sin pólizas activas.</p>'; })(), `<button class="lnk" data-ct="tab" data-k="ct_car">Cartera</button>`)}
   </div>
   <div class="ctg2">
    ${panel('Siniestralidad contra prima', pts.length ? ctScatter(pts) : '<p class="empty">Sin datos de siniestralidad.</p>', `<span class="small muted">${pts.length} pólizas con dato</span>`)}
@@ -2412,7 +2417,7 @@ const CT_COLS_T = [['nombre', 'Cliente / póliza'], ['tipo', 'Tipo'], ['ejec', '
 const sortVal = (p, k) => k === 'prima' ? primaOf(p) : k === 'com' ? comisionOf(p) : k === 'ejec' ? ejecName(p) : k === 'tipo' ? CT_OPT.tipo.indexOf(p.tipo) : k === 'sini' ? (p.sini ?? -1) : k === 'renov' ? (p.renov || '9999') : p[k];
 function ctFiltered() {
   const f = CT.f, q = ctNorm(f.q);
-  return CT.pol.filter(p => (f.estado === 'Todas' || p.estado === f.estado) && (!f.ejec || p.ejec === f.ejec) && (!f.aseg || p.aseguradora === f.aseg) && (!f.tipo || p.tipo === f.tipo) && (!f.ind || p.industria === f.ind)
+  return CT.pol.filter(p => (f.estado === 'Todas' || p.estado === f.estado) && (!f.ejec || p.ejec === f.ejec) && (!f.aseg || p.aseguradora === f.aseg) && (!f.corr || p.corredor === f.corr) && (!f.tipo || p.tipo === f.tipo) && (!f.ind || p.industria === f.ind)
     && (!q || ctNorm(`${p.nombre} ${p.cliente} ${p.poliza} ${ejecName(p)}`).includes(q)));
 }
 function viewCtCar() {
@@ -2422,7 +2427,7 @@ function viewCtCar() {
   const t = ctTotals(list);
   let h = `<div class="bar-row"><h1>Cartera</h1>${syncTxt()}<button class="btn" data-ct="comEdit">% de comisión</button><button class="btn" data-ct="csv">Exportar Excel (CSV)</button><button class="btn primary" data-ct="polNew">+ Nueva póliza</button></div>
   <div class="filters"><input type="search" placeholder="Buscar cliente, póliza o ejecutivo…" value="${esc(f.q)}" data-ctf="q">
-   ${sel('data-ctf="ejec"', ejecOpts(), f.ejec, 'Todos los ejecutivos')}${sel('data-ctf="aseg"', CT_OPT.aseguradora, f.aseg, 'Todas las aseguradoras')}
+   ${sel('data-ctf="ejec"', ejecOpts(), f.ejec, 'Todos los ejecutivos')}${sel('data-ctf="aseg"', CT_OPT.aseguradora, f.aseg, 'Todas las aseguradoras')}${sel('data-ctf="corr"', [...new Set([...CT_OPT.corredor, ...CT.pol.map(p => p.corredor).filter(Boolean)])], f.corr, 'Todos los corredores')}
    ${sel('data-ctf="tipo"', CT_OPT.tipo, f.tipo, 'Todos los tipos')}${sel('data-ctf="ind"', CT_OPT.industria.map(i => [i, i.replace(/^Industria (de )?/i, '')]), f.ind, 'Todas las industrias')}
    ${sel('data-ctf="estado"', [['Activa', 'Activas'], ['Cancelada', 'Canceladas'], ['Todas', 'Todas']], f.estado)}</div>
   <div class="kpis ctmini"><div class="kpi"><span>Pólizas</span><strong>${t.n}</strong></div><div class="kpi"><span>Prima</span><strong>${money0(t.prima)}</strong></div><div class="kpi"><span>Comisión</span><strong>${money0(t.com)}</strong></div><div class="kpi"><span>Asegurados</span><strong>${t.aseg.toLocaleString('en-US')}</strong></div><div class="kpi"><span>Siniestralidad</span><strong>${pct0(t.sini)}</strong></div></div>
@@ -2853,6 +2858,7 @@ document.addEventListener('click', async e => {
     case 'tab': V.tab = el.dataset.k; render(); scrollTo(0, 0); break;
     case 'sort': CT.f.dir = CT.f.sort === el.dataset.k ? -CT.f.dir : (['prima', 'com', 'aseg', 'sini'].includes(el.dataset.k) ? -1 : 1); CT.f.sort = el.dataset.k; render(); break;
     case 'csv': ctCsv(); break;
+    case 'corrGo': CT.f.corr = el.dataset.k; CT.f.estado = 'Activa'; V.tab = 'ct_car'; render(); scrollTo(0, 0); break;
     case 'polNew': polForm(null); break;
     case 'polEdit': { const p = CT.pol.find(x => x.id === id); if (p) polForm(p); break; }
     case 'polSave': polSave(el); break;
