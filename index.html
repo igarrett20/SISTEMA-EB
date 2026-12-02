@@ -553,6 +553,55 @@ const Rem = {
     return n;
   },
 };
+/* ---------- Revisar recordatorios: los que están esperando en Outlook y un correo de prueba ---------- */
+async function remPending() {   // correos de recordatorio de esta página que todavía no han salido
+  const out = [];
+  for (const folder of ['outbox', 'drafts']) {
+    let r;
+    try { r = await gx('GET', `/me/mailFolders/${folder}/messages?$select=id,subject&$top=200&$expand=singleValueExtendedProperties($filter=id eq '${PROP}' or id eq 'SystemTime 0x3FEF')`); }
+    catch (e) { if (e.status === 404) continue; throw e; }
+    (r.value || []).forEach(m => {
+      const ps = m.singleValueExtendedProperties || [], tag = ps.find(x => lc(x.id).includes('ebactividad')), at = ps.find(x => lc(x.id).includes('0x3fef'));
+      if (tag) out.push({ id: m.id, folder, subject: m.subject || '', tag: tag.value, at: at ? Date.parse(at.value) : null });
+    });
+  }
+  return out.sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+function remCheck() {
+  openDrawer(`<header><div><div class="small muted">Mi agenda</div><h2>Revisar recordatorios</h2></div><button class="lnk" data-act="close">Cerrar</button></header><div class="body">
+   <section class="box"><h2>1. Prueba rápida</h2><p class="small muted" style="margin-top:0">Te programa un correo de prueba para dentro de 2 minutos, igual que un recordatorio de verdad. Si te llega, los recordatorios funcionan.</p>
+    <button class="btn primary" data-act="remTestSend">Mandarme uno de prueba</button><div id="rem_test" style="margin-top:12px"></div></section>
+   <section class="box"><h2>2. Recordatorios esperando para salir</h2><p class="small muted" style="margin-top:0">Quedan guardados en la Bandeja de salida de tu Outlook y salen solos a su hora, aunque nadie tenga la página abierta.</p><div id="rem_list"><p class="muted small">Buscando…</p></div></section>
+   <section class="box"><h2>3. Aviso de Outlook</h2><p class="small muted" style="margin:0">Además del correo, cada actividad que está «En Outlook» lleva el aviso del calendario. Ese aviso solo sale en la compu o el celular si Outlook está abierto (o en el celular con notificaciones de Outlook activadas).</p></section>
+  </div><footer><button class="btn" data-act="remCheckReload">Actualizar</button><button class="btn primary" data-act="close">Cerrar</button></footer>`);
+  remDrawList();
+}
+async function remDrawList() {
+  const b = $('#rem_list'); if (!b) return;
+  try {
+    const l = await remPending(), wait = l.filter(m => m.folder === 'outbox' && m.tag !== 'prueba'), stuck = l.filter(m => m.folder === 'drafts');
+    let h = wait.length ? `<div class="tbl"><table><thead><tr><th>Sale el</th><th>Correo</th></tr></thead><tbody>${wait.map(m => `<tr><td style="white-space:nowrap">${m.at ? fmtD(m.at) + ' ' + fmtT(m.at) : '—'}</td><td>${esc(m.subject.replace(/^Recordatorio: /, ''))}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="small muted">No tienes recordatorios esperando. Se programan al guardar una actividad con recordatorios cuya hora todavía no ha pasado.</p>';
+    if (stuck.length) h += `<p class="err" style="margin-top:10px">Hay ${stuck.length} recordatorio${stuck.length === 1 ? '' : 's'} en Borradores que no se ${stuck.length === 1 ? 'pudo' : 'pudieron'} programar. Abre la actividad y dale Guardar para intentarlo de nuevo.</p>`;
+    b.innerHTML = h;
+  } catch (e) { b.innerHTML = `<p class="err">No se pudo revisar tu Outlook: ${esc(errMsg(e))}</p>`; }
+}
+async function remTestSend(btn) {
+  const box = $('#rem_test'); btn.disabled = true; btn.textContent = 'Programando…';
+  try {
+    const at = Date.now() + 2 * 60e3;
+    const msg = await gx('POST', '/me/messages', { subject: 'Prueba de recordatorio · Cronograma Wellness EB',
+      body: { contentType: 'HTML', content: `<p>Si te llegó este correo, los recordatorios del Cronograma Wellness EB funcionan.</p><p style="color:#66737C">Se programó el ${fmtD(Date.now())} a las ${fmtT(Date.now())} para llegar a las ${fmtT(at)}.</p>` },
+      toRecipients: [{ emailAddress: { address: myMail() } }],
+      singleValueExtendedProperties: [{ id: 'SystemTime 0x3FEF', value: new Date(at).toISOString() }, { id: PROP, value: 'prueba' }] });
+    await gx('POST', `/me/messages/${msg.id}/send`);
+    await new Promise(r => setTimeout(r, 2500));
+    const l = await remPending(), t = l.find(m => m.tag === 'prueba' && m.folder === 'outbox');
+    box.innerHTML = t ? `<p class="ok-t" style="margin:0"><b>Quedó programado.</b> Está esperando en tu Bandeja de salida y te debe llegar a las <b>${fmtT(t.at || at)}</b>. Si a esa hora no te llega, avísame.</p>`
+      : `<p style="margin:0"><b>Se mandó, pero no quedó en espera.</b> Revisa tu bandeja de entrada: si ya te llegó (antes de los 2 minutos), Outlook no está respetando la hora diferida y hay que buscar otro camino. Si no te llega en 5 minutos, avísame.</p>`;
+  } catch (e) { box.innerHTML = `<p class="err" style="margin:0">No se pudo programar: ${esc(errMsg(e))}. Si dice algo de permisos, la app de Entra necesita «Mail.ReadWrite» y «Mail.Send».</p>`; }
+  btn.disabled = false; btn.textContent = 'Mandarme otro de prueba';
+}
 function mailHtml(a, m) {
   const url = location.origin + location.pathname;
   const row = (k, v) => v ? `<tr><td style="padding:4px 14px 4px 0;color:#66737C;vertical-align:top">${k}</td><td style="padding:4px 0">${v}</td></tr>` : '';
@@ -741,7 +790,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '02/12/2026 b';
+const APP_VER = '02/12/2026 c';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -819,7 +868,7 @@ function viewLista() {
     return !q || lc(`${a.title} ${a.cliente} ${a.lugar} ${a.desc} ${a.ejecNombre}`).includes(q);
   });
   arr.sort(V.fEstado === 'activas' || V.fEstado === 'vencidas' ? byIni : (x, y) => y.ini - x.ini);
-  let h = `<div class="bar-row"><h1>${jefe ? 'Actividades del equipo' : whoTitle('Mis actividades', 'Actividades de')}</h1>${syncTxt()}${canEdit() ? '<button class="btn primary" data-act="new">+ Nueva actividad</button>' : ''}</div>
+  let h = `<div class="bar-row"><h1>${jefe ? 'Actividades del equipo' : whoTitle('Mis actividades', 'Actividades de')}</h1>${syncTxt()}${canEdit() ? '<button class="btn" data-act="remCheck">Revisar recordatorios</button><button class="btn primary" data-act="new">+ Nueva actividad</button>' : ''}</div>
   <div class="filters"><input type="search" placeholder="Buscar…" value="${esc(V.q)}" data-in="q">
    <select data-in="fEstado">${[['activas', 'Pendientes y en proceso'], ['vencidas', 'Vencidas'], ['hechas', 'Hechas'], ['retiradas', 'Retiradas'], ['todas', 'Todas']].map(([v, n]) => `<option value="${v}" ${V.fEstado === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
    <select data-in="fTipo"><option value="">Todos los tipos</option>${TIPOS.map(([t]) => `<option ${V.fTipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -2928,6 +2977,9 @@ document.addEventListener('click', async e => {
     case 'verVencidas': V.tab = 'lista'; V.fEstado = 'vencidas'; render(); break;
     case 'detail': e.stopPropagation(); detail(id); break;
     case 'new': if (canEdit()) actForm(null, el.dataset.day); break;
+    case 'remCheck': remCheck(); break;
+    case 'remCheckReload': remDrawList(); break;
+    case 'remTestSend': remTestSend(el); break;
     case 'edit': actForm(S.acts.find(x => x.id === id)); break;
     case 'close': closeDrawer(); break;
     case 'ftipo': V.f.tipo = el.dataset.t; document.querySelectorAll('[data-act="ftipo"]').forEach(b => b.setAttribute('aria-pressed', b === el)); if (V.f.tipo === 'Reunión') $('#invWrap').classList.remove('hide'); break;
