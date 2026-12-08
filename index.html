@@ -790,7 +790,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '08/12/2026 a';
+const APP_VER = '08/12/2026 b';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -1635,9 +1635,9 @@ function stData(cid, ini, t, pol) {
   const ks = Object.keys(meses).sort(), corte = ks.length ? ks[ks.length - 1] : (base.d.periodo <= end ? base.d.periodo : end);
   const d = { ...JSON.parse(JSON.stringify(base.d)), meses, periodo: corte };
   if (base.d.periodo > end) d.proy = '';   // la proyección escrita era para otro corte: se recalcula
-  const dsrc = upto.length ? upto : [base], dg = new Map();
+  const dsrc = [base], dg = new Map();   // diagnósticos: los del One page más reciente del periodo (ya vienen acumulados)
   dsrc.forEach(x => (x.d.diag || []).forEach(g => { const n = (g.n || '').trim(), m = num(g.m); if (!n || !(m > 0)) return; const k = ctNorm(n), o = dg.get(k) || { n, m: 0 }; o.m += m; dg.set(k, o); }));
-  return { d, c: opCalc(d), src: dsrc, base, end, cut, diagLater: !upto.length, diag: [...dg.values()].sort((a, b) => b.m - a.m) };
+  return { d, c: opCalc(d), src: upto.length ? upto : [base], base, end, cut, diagLater: !upto.length, diag: [...dg.values()].sort((a, b) => b.m - a.m) };
 }
 const stCur = x => (OP.items.filter(i => +i.d.cid === +x.cid).sort((a, b) => b.d.periodo.localeCompare(a.d.periodo))[0]?.d.moneda) || 'US$';
 const stDgRows = x => (x.diag || []).filter(r => (r.n || '').trim()).map(r => { const has = stHas(r.tit) || stHas(r.dep), t = num(r.tit), dp = num(r.dep);
@@ -1748,7 +1748,7 @@ function stForm(x, editId) {
     ${inp('usoTit', 'Uso de titular (%)', x.usoTit, 'type="number" step="0.1" min="0"')}</div>
     <div id="st_src"></div></section>
    <section class="box"><h2>Detalle por diagnóstico <span class="muted small">hasta 12</span></h2>
-    <p class="small muted" style="margin-top:0">Los nombres llegan de los One pages. Si no escribes titular y dependiente, el total usa el monto acumulado de los One pages (en gris).</p>
+    <p class="small muted" style="margin-top:0">Los nombres llegan del One page más reciente del periodo. Si no escribes titular y dependiente, el total usa el monto acumulado de los One pages (en gris).</p>
     <div id="st_dg"></div><div style="display:flex;gap:14px;align-items:center;margin-top:8px"><button class="btn sm" data-st="dgAdd">+ Agregar diagnóstico</button><button class="lnk" data-st="dgFill">Traer otra vez de los One pages</button></div></section>
    <div class="opgrid">
     <section class="box"><h2>Tipo de asegurado</h2>${inp('aseg.col', 'Colaborador (monto pagado)', x.aseg.col)}${inp('aseg.dep', 'Dependiente (monto pagado)', x.aseg.dep)}<p class="small muted" id="st_aseg" style="margin:0"></p></section>
@@ -1788,7 +1788,7 @@ function stDrawSrc() {
   b.innerHTML = `<div class="kpis ctmini" style="margin:12px 0 0"><div class="kpi"><span>Siniestralidad a ${esc(ymLong(d.periodo))}</span><strong>${semPill(c.acum, d)}</strong></div><div class="kpi"><span>Proyección al cierre</span><strong>${pctTxt(c.proy)}</strong></div>
     <div class="kpi"><span>Uso de red</span><strong>${stHas(d.red) ? Math.round(num(d.red)) + '%' : '—'}</strong></div><div class="kpi"><span>Asegurados</span><strong>${num(d.tit) + num(d.dep)}</strong></div></div>
    <p class="small muted" style="margin:8px 0 0">${D.diagLater ? `Sale del One page de ${ymLong(D.base.d.periodo)}, recortado a ${ymLong(end)}: la siniestralidad y la gráfica llegan solo hasta ${ymLong(end)}. <b>Ojo:</b> los diagnósticos vienen de ese One page y pueden incluir meses después del trimestre.`
-     : `Sale de ${src.length} One page${src.length === 1 ? '' : 's'} (${src.map(s => stMes(s.d.periodo)).join(', ')})${D.cut ? `; los meses hasta ${ymLong(end)} se completaron con One pages posteriores` : ''}.`}${d.periodo < end ? ` <b>Ojo:</b> los datos llegan hasta ${ymLong(d.periodo)} y el trimestre cierra en ${ymLong(end)}.` : ''}</p>`;
+     : `Sale de ${src.length} One page${src.length === 1 ? '' : 's'} (${src.map(s => stMes(s.d.periodo)).join(', ')})${D.cut ? `; los meses hasta ${ymLong(end)} se completaron con One pages posteriores` : ''}. Los diagnósticos salen del One page de ${ymLong(D.base.d.periodo)}.`}${d.periodo < end ? ` <b>Ojo:</b> los datos llegan hasta ${ymLong(d.periodo)} y el trimestre cierra en ${ymLong(end)}.` : ''}</p>`;
 }
 function stDrawDg() {
   const x = ST.d, b = $('#st_dg'); if (!b) return;
@@ -1988,7 +1988,7 @@ async function stPpt(x) {
   }
   // 3) Diagnósticos de mayor impacto (acumulado de los One pages)
   const top = D.diag.slice(0, 8);
-  if (top.length) { const s = slide('Diagnósticos de mayor impacto', `Acumulado de los One pages · ${perL}`);
+  if (top.length) { const s = slide('Diagnósticos de mayor impacto', `Acumulado del año póliza · One page de ${ymLong(D.base.d.periodo)}`);
     const tot = D.diag.reduce((a, g) => a + g.m, 0);
     card(s, 0.6, 1.85, 8.4, 4.77);
     s.addChart(P.ChartType.bar, [{ name: 'Monto', labels: top.map(g => g.n), values: top.map(g => Math.round(g.m * 100) / 100) }],
@@ -2084,7 +2084,7 @@ document.addEventListener('click', async e => {
     case 'toggleOff': ST.showOff = !ST.showOff; render(); break;
     case 'dgAdd': if (x.diag.length >= 12) { toast('Caben 12 diagnósticos como máximo.'); break; } x.diag.push({ n: '', tit: '', dep: '', rec: '', per: '' }); stDrawDg(); break;
     case 'dgDel': x.diag.splice(+el.dataset.i, 1); stDrawDg(); break;
-    case 'dgFill': if (stManual(x) && !await ask('¿Traer otra vez los diagnósticos?', 'Se cambia la tabla por los diagnósticos acumulados de los One pages y se borran los montos y cantidades que escribiste.', 'Traer')) break; stFillDiag(x); stDrawDg(); break;
+    case 'dgFill': if (stManual(x) && !await ask('¿Traer otra vez los diagnósticos?', 'Se cambia la tabla por los diagnósticos del One page más reciente del periodo y se borran los montos y cantidades que escribiste.', 'Traer')) break; stFillDiag(x); stDrawDg(); break;
     case 'anaAdd': if (x.ana.length >= 6) { toast('Caben 6 frases como máximo.'); break; } x.ana.push(''); stDrawAna(); break;
     case 'anaDel': x.ana.splice(+el.dataset.i, 1); stDrawAna(); break;
     case 'anaSug': { if (!stData(x.cid, x.inicio, x.tri, x.pol)) { toast('Primero escoge el cliente y el trimestre.'); break; }
