@@ -790,7 +790,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '02/12/2026 d';
+const APP_VER = '08/12/2026 a';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -1608,22 +1608,36 @@ ST.open = () => swrOpen(ST, 'st', () => ({ lp: ST.lp, items: ST.items, con: ST.c
 
 /* ---------- datos que salen de los One pages (acumulados desde la renovación) ---------- */
 const stEnd = (ini, t) => ymAdd(ini, t * 3 - 1);
-function stSources(cid, ini, t) {
-  const end = stEnd(ini, t);
-  return OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && x.d.inicio === ini && x.d.periodo && x.d.periodo <= end).sort((a, b) => a.d.periodo.localeCompare(b.d.periodo));
-}
-const stAvail = (cid, ini, t) => stSources(cid, ini, t).some(s => s.d.periodo >= ymAdd(ini, t * 3 - 3));
-const stYears = cid => [...new Set(OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && x.d.inicio).map(x => x.d.inicio))].sort().reverse();
-function stData(cid, ini, t) {
-  if (!cid || !ini || !t) return null;
-  const src = stSources(cid, ini, t); if (!src.length) return null;
-  const last = src[src.length - 1], meses = {}, dg = new Map();
-  src.forEach(x => {
-    Object.entries(x.d.meses || {}).forEach(([ym, m]) => { if (m && (stHas(m.p) || stHas(m.s))) meses[ym] = m; });
-    (x.d.diag || []).forEach(g => { const n = (g.n || '').trim(), m = num(g.m); if (!n || !(m > 0)) return; const k = ctNorm(n), o = dg.get(k) || { n, m: 0 }; o.m += m; dg.set(k, o); });
+const stPolKey = d => `${lc((d.poliza || '').trim())}|${lc((d.aseguradora || '').trim())}`;
+function stPols(cid) {   // pólizas distintas del cliente según sus One pages (número de póliza + aseguradora)
+  const m = new Map();
+  OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && x.d.periodo).sort((a, b) => b.d.periodo.localeCompare(a.d.periodo)).forEach(x => {
+    const k = stPolKey(x.d); if (!m.has(k)) m.set(k, { k, poliza: (x.d.poliza || '').trim(), aseg: (x.d.aseguradora || '').trim(), ramo: x.d.ramo || '', last: x.d.periodo });
   });
-  const d = { ...JSON.parse(JSON.stringify(last.d)), meses };
-  return { d, c: opCalc(d), src, end: stEnd(ini, t), diag: [...dg.values()].sort((a, b) => b.m - a.m) };
+  return [...m.values()];
+}
+const stPolLbl = p => `${p.poliza ? 'Póliza ' + p.poliza : 'Sin número de póliza'} · ${p.aseg || 'sin aseguradora'}`;
+const stPolOk = (x, pol) => pol === undefined || pol === null || stPolKey(x.d) === pol;   // presentaciones viejas (sin póliza) toman todas
+function stYearItems(cid, pol, ini) {
+  return OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && stPolOk(x, pol) && x.d.inicio === ini && x.d.periodo).sort((a, b) => a.d.periodo.localeCompare(b.d.periodo));
+}
+// Un trimestre se puede escoger si hay algún One page que llegue a ese trimestre (aunque sea de un mes posterior: se recorta)
+const stAvail = (cid, ini, t, pol) => stYearItems(cid, pol, ini).some(s => s.d.periodo >= ymAdd(ini, t * 3 - 3));
+const stYears = (cid, pol) => [...new Set(OP.items.filter(x => x.estado !== 'Retirado' && +x.d.cid === +cid && stPolOk(x, pol) && x.d.inicio).map(x => x.d.inicio))].sort().reverse();
+function stData(cid, ini, t, pol) {
+  if (!cid || !ini || !t) return null;
+  const all = stYearItems(cid, pol, ini); if (!all.length) return null;
+  const end = stEnd(ini, t), upto = all.filter(x => x.d.periodo <= end), after = all.filter(x => x.d.periodo > end);
+  if (!upto.length && !after.length) return null;
+  const base = upto.length ? upto[upto.length - 1] : after[0], cut = !upto.length || (after.length && upto[upto.length - 1].d.periodo < end);
+  // meses: de todos los One pages del año, solo hasta el cierre del trimestre (los más nuevos corrigen a los anteriores)
+  const meses = {}; all.forEach(x => Object.entries(x.d.meses || {}).forEach(([ym, m]) => { if (ym <= end && m && (stHas(m.p) || stHas(m.s))) meses[ym] = m; }));
+  const ks = Object.keys(meses).sort(), corte = ks.length ? ks[ks.length - 1] : (base.d.periodo <= end ? base.d.periodo : end);
+  const d = { ...JSON.parse(JSON.stringify(base.d)), meses, periodo: corte };
+  if (base.d.periodo > end) d.proy = '';   // la proyección escrita era para otro corte: se recalcula
+  const dsrc = upto.length ? upto : [base], dg = new Map();
+  dsrc.forEach(x => (x.d.diag || []).forEach(g => { const n = (g.n || '').trim(), m = num(g.m); if (!n || !(m > 0)) return; const k = ctNorm(n), o = dg.get(k) || { n, m: 0 }; o.m += m; dg.set(k, o); }));
+  return { d, c: opCalc(d), src: dsrc, base, end, cut, diagLater: !upto.length, diag: [...dg.values()].sort((a, b) => b.m - a.m) };
 }
 const stCur = x => (OP.items.filter(i => +i.d.cid === +x.cid).sort((a, b) => b.d.periodo.localeCompare(a.d.periodo))[0]?.d.moneda) || 'US$';
 const stDgRows = x => (x.diag || []).filter(r => (r.n || '').trim()).map(r => { const has = stHas(r.tit) || stHas(r.dep), t = num(r.tit), dp = num(r.dep);
@@ -1641,20 +1655,23 @@ function stDefaultCon(cid) {
   const out = fijos.map(k => k.id); if (ej) out.splice(Math.min(1, out.length), 0, ej.id);
   return out.slice(0, 3);
 }
-function stFillDiag(x) { const D = stData(x.cid, x.inicio, x.tri); x.diag = (D?.diag || []).slice(0, 12).map(g => ({ n: g.n, tit: '', dep: '', rec: '', per: '', ref: g.m })); }
+function stFillDiag(x) { const D = stData(x.cid, x.inicio, x.tri, x.pol); x.diag = (D?.diag || []).slice(0, 12).map(g => ({ n: g.n, tit: '', dep: '', rec: '', per: '', ref: g.m })); }
 const stManual = x => (x.diag || []).some(r => stHas(r.tit) || stHas(r.dep) || stHas(r.rec) || stHas(r.per));
 function stDefaults(x) {
   if (!x.cid) return;
-  const ys = stYears(x.cid); if (!ys.includes(x.inicio)) x.inicio = ys[0] || '';
-  if (!x.tri || !stAvail(x.cid, x.inicio, x.tri)) { const av = [1, 2, 3].filter(t => stAvail(x.cid, x.inicio, t)); x.tri = av[av.length - 1] || 1; }
+  const pols = stPols(x.cid);
+  if (!pols.find(p => p.k === x.pol)) x.pol = pols.length === 1 ? pols[0].k : null;
+  if (x.pol === null && pols.length > 1) { x.inicio = ''; x.tri = 0; return; }   // primero hay que escoger la póliza
+  const ys = stYears(x.cid, x.pol); if (!ys.includes(x.inicio)) x.inicio = ys[0] || '';
+  if (!x.tri || !stAvail(x.cid, x.inicio, x.tri, x.pol)) { const av = [1, 2, 3].filter(t => stAvail(x.cid, x.inicio, t, x.pol)); x.tri = av[av.length - 1] || 1; }
   if (!stManual(x)) stFillDiag(x);
   if (!x.con.length) x.con = stDefaultCon(x.cid);
 }
-const stBlank = () => ({ cid: null, cliente: '', inicio: '', tri: 0, usoTit: '', diag: [], aseg: { col: '', dep: '' }, util: { reem: '', dir: '' }, ana: [], plan: [], con: [] });
+const stBlank = () => ({ cid: null, pol: null, cliente: '', inicio: '', tri: 0, usoTit: '', diag: [], aseg: { col: '', dep: '' }, util: { reem: '', dir: '' }, ana: [], plan: [], con: [] });
 
 /* ---------- frases propuestas para «Análisis de la información» ---------- */
 function stSuggest(x) {
-  const D = stData(x.cid, x.inicio, x.tri); if (!D) return [];
+  const D = stData(x.cid, x.inicio, x.tri, x.pol); if (!D) return [];
   const { c, d } = D, eq = num(d.eq) / 100, out = [], cur = d.moneda || 'US$';
   if (isFinite(c.acum)) {
     const pr = isFinite(c.proy) ? (c.proy > c.acum + 0.005 ? ` y la proyección va al alza: ${pctTxt(c.proy)} al cierre del año póliza.` : `; se proyecta cerrar en ${pctTxt(c.proy)}.`) : '.';
@@ -1708,8 +1725,8 @@ function viewStTri() {
    <div class="info">Presentación en PowerPoint por trimestre del año póliza: T1 (meses 1 a 3), T2 (4 a 6) y T3 (7 a 9). La siniestralidad, la gráfica y los diagnósticos se acumulan solos con los One pages desde la renovación.</div>`;
   if (!list.length) h += '<p class="empty">Todavía no hay presentaciones trimestrales.</p>';
   else h += `<div class="tbl"><table><thead><tr><th>Cliente</th><th>Trimestre</th><th>Siniestralidad</th><th>Última edición</th><th></th></tr></thead><tbody>${list.map(i => {
-    const D = stData(i.cid, i.inicio, i.tri);
-    return `<tr><td><strong>${esc(i.cliente)}</strong></td><td>T${i.tri}<p>${stMes(i.inicio)} ${i.inicio.slice(0, 4)} – ${stMes(stEnd(i.inicio, i.tri))} ${stEnd(i.inicio, i.tri).slice(0, 4)}</p></td>
+    const D = stData(i.cid, i.inicio, i.tri, i.d.pol);
+    return `<tr><td><strong>${esc(i.cliente)}</strong>${D && stPols(i.cid).length > 1 ? `<p>${esc(stPolLbl({ poliza: (D.d.poliza || '').trim(), aseg: (D.d.aseguradora || '').trim() }))}</p>` : ''}</td><td>T${i.tri}<p>${stMes(i.inicio)} ${i.inicio.slice(0, 4)} – ${stMes(stEnd(i.inicio, i.tri))} ${stEnd(i.inicio, i.tri).slice(0, 4)}</p></td>
       <td>${D ? semPill(D.c.acum, D.d) : '<span class="muted">Sin One pages</span>'}</td><td>${fmtD(i.modified)}<p>${esc(i.modBy || i.by)}</p></td>
       <td class="r" style="white-space:nowrap">${i.estado === 'Retirado' ? `<span class="pill off">Retirado</span> <button class="lnk" data-st="restore" data-id="${i.id}">Restaurar</button>` :
       `<button class="lnk" data-st="ppt" data-id="${i.id}">PowerPoint</button> · <button class="lnk" data-st="edit" data-id="${i.id}">Editar</button> · <button class="lnk red" data-st="retire" data-id="${i.id}">Retirar</button>`}</td></tr>`; }).join('')}</tbody></table></div>`;
@@ -1725,7 +1742,7 @@ function stForm(x, editId) {
   sh.innerHTML = `<div class="sheet-in"><div class="sheet-top"><button class="btn sm" data-st="close">← Volver</button><h1>${editId ? 'Editar presentación trimestral' : 'Nueva presentación trimestral'}</h1></div>
    <p class="err" id="st_err"></p>
    <section class="box"><h2>Cliente y trimestre</h2><div class="opgrid">
-    <label class="f"><span>Cliente</span>${sel('data-sf="cid"', stClients(x).map(c => [c.id, c.nombre]), x.cid || '', '— Escoge el cliente —')}</label>
+    <div class="f" style="grid-column:1/-1;margin:0"><label class="f" style="max-width:420px"><span>Cliente</span>${sel('data-sf="cid"', stClients(x).map(c => [c.id, c.nombre]), x.cid || '', '— Escoge el cliente —')}</label><div id="st_pol"></div></div>
     <label class="f"><span>Año póliza</span><select data-sf="inicio" id="st_ini"></select></label>
     <label class="f"><span>Trimestre</span><select data-sf="tri" id="st_tri"></select></label>
     ${inp('usoTit', 'Uso de titular (%)', x.usoTit, 'type="number" step="0.1" min="0"')}</div>
@@ -1746,22 +1763,32 @@ function stForm(x, editId) {
   sh.oninput = sh.onchange = stInput;
   stDrawAll();
 }
-function stDrawAll() { stDrawSel(); stDrawSrc(); stDrawDg(); stDrawPies(); stDrawAna(); stDrawPlan(); stDrawCon(); }
+function stDrawAll() { stDrawPol(); stDrawSel(); stDrawSrc(); stDrawDg(); stDrawPies(); stDrawAna(); stDrawPlan(); stDrawCon(); }
+function stDrawPol() {
+  const x = ST.d, b = $('#st_pol'); if (!b) return;
+  const pols = x.cid ? stPols(x.cid) : [];
+  if (pols.length < 2) { b.innerHTML = pols.length ? `<p class="small muted" style="margin:-6px 0 4px">${esc(stPolLbl(pols[0]))}</p>` : ''; return; }
+  b.innerHTML = `<div class="box" style="margin:4px 0 12px;padding:14px 16px;background:var(--sunk,#F3F6F7)"><p style="margin:0 0 10px"><b>${esc(x.cliente)} tiene ${pols.length} pólizas.</b> ¿De cuál es esta presentación?</p>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">${pols.map(p => `<label class="chk" style="display:flex;gap:10px;align-items:flex-start;border:1px solid ${p.k === x.pol ? 'var(--brand,#0D6174)' : 'var(--line)'};border-radius:12px;padding:10px 12px;background:#fff;cursor:pointer">
+    <input type="radio" name="st_pol" data-sf="pol" value="${esc(p.k)}" ${p.k === x.pol ? 'checked' : ''} style="margin-top:3px"><span><strong>${esc(p.aseg || 'Sin aseguradora')}</strong><br><span class="small muted">${esc(p.poliza ? 'Póliza ' + p.poliza : 'Sin número de póliza')}${p.ramo ? ' · ' + esc(p.ramo) : ''}<br>Último One page: ${esc(ymLong(p.last))}</span></span></label>`).join('')}</div></div>`;
+}
 function stDrawSel() {
-  const x = ST.d, ys = x.cid ? stYears(x.cid) : [], a = $('#st_ini'), b = $('#st_tri'); if (!a) return;
+  const x = ST.d, ys = x.cid ? stYears(x.cid, x.pol) : [], a = $('#st_ini'), b = $('#st_tri'); if (!a) return;
   a.innerHTML = ys.length ? ys.map(y => `<option value="${y}" ${y === x.inicio ? 'selected' : ''}>${cap(ymLong(y))} a ${ymLong(ymAdd(y, 11))}</option>`).join('') : '<option value="">—</option>';
-  b.innerHTML = x.inicio ? [1, 2, 3].map(t => { const ok = stAvail(x.cid, x.inicio, t);
+  b.innerHTML = x.inicio ? [1, 2, 3].map(t => { const ok = stAvail(x.cid, x.inicio, t, x.pol);
     return `<option value="${t}" ${t === +x.tri ? 'selected' : ''} ${ok ? '' : 'disabled'}>T${t} · ${stMes(ymAdd(x.inicio, t * 3 - 3))} a ${stMes(stEnd(x.inicio, t))}${ok ? '' : ' (sin One pages)'}</option>`; }).join('') : '<option value="">—</option>';
 }
 function stDrawSrc() {
   const x = ST.d, b = $('#st_src'); if (!b) return;
   if (!x.cid) { b.innerHTML = '<p class="small muted" style="margin:8px 0 0">Escoge el cliente. Solo salen los clientes que ya tienen One pages.</p>'; return; }
-  const D = stData(x.cid, x.inicio, x.tri);
+  const D = stData(x.cid, x.inicio, x.tri, x.pol);
+  if (x.pol === null && stPols(x.cid).length > 1) { b.innerHTML = '<p class="small muted" style="margin:8px 0 0">Escoge la póliza para ver los datos.</p>'; return; }
   if (!D) { b.innerHTML = '<p class="err" style="margin:8px 0 0">Ese trimestre todavía no tiene One pages.</p>'; return; }
   const { c, d, src, end } = D;
   b.innerHTML = `<div class="kpis ctmini" style="margin:12px 0 0"><div class="kpi"><span>Siniestralidad a ${esc(ymLong(d.periodo))}</span><strong>${semPill(c.acum, d)}</strong></div><div class="kpi"><span>Proyección al cierre</span><strong>${pctTxt(c.proy)}</strong></div>
     <div class="kpi"><span>Uso de red</span><strong>${stHas(d.red) ? Math.round(num(d.red)) + '%' : '—'}</strong></div><div class="kpi"><span>Asegurados</span><strong>${num(d.tit) + num(d.dep)}</strong></div></div>
-   <p class="small muted" style="margin:8px 0 0">Sale de ${src.length} One page${src.length === 1 ? '' : 's'} (${src.map(s => stMes(s.d.periodo)).join(', ')}).${d.periodo < end ? ` <b>Ojo:</b> el último One page es de ${ymLong(d.periodo)} y el trimestre cierra en ${ymLong(end)}.` : ''}</p>`;
+   <p class="small muted" style="margin:8px 0 0">${D.diagLater ? `Sale del One page de ${ymLong(D.base.d.periodo)}, recortado a ${ymLong(end)}: la siniestralidad y la gráfica llegan solo hasta ${ymLong(end)}. <b>Ojo:</b> los diagnósticos vienen de ese One page y pueden incluir meses después del trimestre.`
+     : `Sale de ${src.length} One page${src.length === 1 ? '' : 's'} (${src.map(s => stMes(s.d.periodo)).join(', ')})${D.cut ? `; los meses hasta ${ymLong(end)} se completaron con One pages posteriores` : ''}.`}${d.periodo < end ? ` <b>Ojo:</b> los datos llegan hasta ${ymLong(d.periodo)} y el trimestre cierra en ${ymLong(end)}.` : ''}</p>`;
 }
 function stDrawDg() {
   const x = ST.d, b = $('#st_dg'); if (!b) return;
@@ -1804,7 +1831,8 @@ function stInput(e) {
   const t = e.target, k = t.dataset.sf;
   if (k) {
     const v = t.value;
-    if (k === 'cid') { if (e.type !== 'change') return; x.cid = v ? +v : null; x.cliente = S.clients.find(c => c.id === x.cid)?.nombre || ''; x.inicio = ''; x.tri = 0; if (!stManual(x)) x.diag = []; x.con = []; stDefaults(x); stDrawAll(); return; }
+    if (k === 'cid') { if (e.type !== 'change') return; x.cid = v ? +v : null; x.cliente = S.clients.find(c => c.id === x.cid)?.nombre || ''; x.pol = null; x.inicio = ''; x.tri = 0; if (!stManual(x)) x.diag = []; x.con = []; stDefaults(x); stDrawAll(); return; }
+    if (k === 'pol') { if (e.type !== 'change') return; x.pol = v; x.inicio = ''; x.tri = 0; if (!stManual(x)) x.diag = []; stDefaults(x); stDrawAll(); return; }
     if (k === 'inicio') { if (e.type !== 'change') return; x.inicio = v; x.tri = 0; stDefaults(x); stDrawAll(); return; }
     if (k === 'tri') { if (e.type !== 'change') return; x.tri = +v; if (!stManual(x)) stFillDiag(x); stDrawSrc(); stDrawDg(); return; }
     if (k.includes('.')) { const [a, b] = k.split('.'); x[a][b] = v; stDrawPies(); return; }
@@ -1823,9 +1851,10 @@ async function stSave(btn) {
   const x = ST.d, err = m => { $('#st_err').textContent = m; $('#sheet').scrollTop = 0; };
   if (!x.cid) return err('Escoge el cliente.');
   if (!x.inicio || !x.tri) return err('Escoge el año póliza y el trimestre.');
-  if (!stData(x.cid, x.inicio, x.tri)) return err('Ese trimestre todavía no tiene One pages.');
-  const dup = ST.items.find(i => i.id !== ST.editId && i.estado !== 'Retirado' && i.cid === x.cid && i.inicio === x.inicio && i.tri === +x.tri);
-  if (dup) return err(`Ya hay una presentación de ${x.cliente} para ese trimestre. Ábrela desde la lista para editarla.`);
+  if (!stData(x.cid, x.inicio, x.tri, x.pol)) return err('Ese trimestre todavía no tiene One pages.');
+  if (x.pol === null && stPols(x.cid).length > 1) return err('Escoge de cuál póliza es la presentación.');
+  const dup = ST.items.find(i => i.id !== ST.editId && i.estado !== 'Retirado' && i.cid === x.cid && i.inicio === x.inicio && i.tri === +x.tri && (i.d.pol ?? null) === (x.pol ?? null));
+  if (dup) return err(`Ya hay una presentación de ${x.cliente} (esa póliza) para ese trimestre. Ábrela desde la lista para editarla.`);
   x.ana = x.ana.map(s => (s || '').trim()).filter(Boolean); x.plan = x.plan.map(s => (s || '').trim()).filter(Boolean); x.diag = x.diag.filter(r => (r.n || '').trim());
   btn.disabled = true; btn.textContent = 'Guardando…';
   const fields = { Title: `${x.cliente} T${x.tri} ${x.inicio}`, Cliente: x.cliente, ClienteId: x.cid, Inicio: x.inicio, Trimestre: +x.tri, Datos: JSON.stringify(x), Estado: 'Activo' };
@@ -1885,7 +1914,7 @@ async function stConSave(btn) {
 
 /* ---------- PowerPoint ---------- */
 async function stPpt(x) {
-  const D = stData(x.cid, x.inicio, x.tri); if (!D) throw new Error('ese trimestre todavía no tiene One pages');
+  const D = stData(x.cid, x.inicio, x.tri, x.pol); if (!D) throw new Error('ese trimestre todavía no tiene One pages');
   if (!window.PptxGenJS) await loadScript('https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js');
   const [lgG, lgC] = await Promise.all([dataWithSize(LOGO_GG), opLogoData(+x.cid).catch(() => null)]);
   const { d, c } = D, cur = d.moneda || 'US$', cli = (d.razon || x.cliente || '').trim();
@@ -2031,7 +2060,7 @@ async function stPpt(x) {
   // 10) Aviso legal
   { const s = slide('Aviso legal', 'Uso de esta información'); card(s, 0.6, 1.85, W - 1.2, 4.85);
     T(s, ST_LEGAL.map(t => ({ text: t, options: { breakLine: true, paraSpaceAfter: 10 } })), { x: 0.95, y: 2.15, w: W - 1.9, h: 4.4, fontSize: 13, color: MUT }); }
-  await P.writeFile({ fileName: `Siniestralidad ${x.cliente} T${x.tri} ${x.inicio.slice(0, 4)}.pptx`.replace(/[\\/:*?"<>|]/g, '') });
+  await P.writeFile({ fileName: `Siniestralidad ${x.cliente}${stPols(x.cid).length > 1 && d.aseguradora ? ' ' + d.aseguradora : ''} T${x.tri} ${x.inicio.slice(0, 4)}.pptx`.replace(/[\\/:*?"<>|]/g, '') });
 }
 
 /* ---------- clics del módulo ---------- */
@@ -2058,7 +2087,7 @@ document.addEventListener('click', async e => {
     case 'dgFill': if (stManual(x) && !await ask('¿Traer otra vez los diagnósticos?', 'Se cambia la tabla por los diagnósticos acumulados de los One pages y se borran los montos y cantidades que escribiste.', 'Traer')) break; stFillDiag(x); stDrawDg(); break;
     case 'anaAdd': if (x.ana.length >= 6) { toast('Caben 6 frases como máximo.'); break; } x.ana.push(''); stDrawAna(); break;
     case 'anaDel': x.ana.splice(+el.dataset.i, 1); stDrawAna(); break;
-    case 'anaSug': { if (!stData(x.cid, x.inicio, x.tri)) { toast('Primero escoge el cliente y el trimestre.'); break; }
+    case 'anaSug': { if (!stData(x.cid, x.inicio, x.tri, x.pol)) { toast('Primero escoge el cliente y el trimestre.'); break; }
       if (x.ana.some(s => (s || '').trim()) && !await ask('¿Cambiar las frases?', 'Se reemplazan por frases nuevas calculadas con los datos. Después las puedes editar.', 'Cambiar')) break;
       x.ana = stSuggest(x); stDrawAna(); break; }
     case 'planAdd': { const v = $('#st_planNew').value.trim(); if (!v) break; if (x.plan.length >= 8) { toast('Caben 8 acciones como máximo.'); break; } x.plan.push(v); $('#st_planNew').value = ''; stDrawPlan(); break; }
