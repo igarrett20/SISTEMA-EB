@@ -805,7 +805,7 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '16/12/2026 a';
+const APP_VER = '16/12/2026 b';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
@@ -3520,8 +3520,8 @@ function gate(title, text, btn) { view().innerHTML = `<div class="gate"><h1>${es
 const SG_LISTS = { seg: 'EB Seguimientos', sgn: 'EB Seguimiento Notas', sgc: 'EB Seguimiento Config' };
 const SG_COLS = {
   seg: { Tipo: txt, ClienteId: num0, Cliente: txt, PolizaId: num0, Estado: txt, Prioridad: txt, Inicio: dOnly, Vence: dOnly, Responsable: txt, ResponsableNombre: txt, Ejecutivo: txt,
-    Aseguradora: txt, Corredor: txt, Etiquetas: multi, Checklist: multi, Info: multi, Notas: multi, Recordatorios: multi, Situacion: txt },
-  sgn: { SeguimientoId: num0, Texto: multi, Autor: txt, AutorCorreo: txt, Estado: txt },
+    Aseguradora: txt, Corredor: txt, Etiquetas: multi, Checklist: multi, Info: multi, Notas: multi, Recordatorios: multi, Situacion: txt, Origen: txt },
+  sgn: { SeguimientoId: num0, Texto: multi, Autor: txt, AutorCorreo: txt, Estado: txt, Fecha: dTime },
   sgc: { Valor: multi },
 };
 const SG_PRIO = ['Urgente', 'Importante', 'Media', 'Baja'];
@@ -3532,6 +3532,8 @@ const SG_TIPOS_DEF = [
     check: ['Envío de correo inicial al cliente', 'Envío de la propuesta de la aseguradora actual', 'Presentación al cliente primer acercamiento', 'Segunda presentación del cliente', 'Cliente firma propuesta', 'Renovado en GEV', 'Recepción condiciones particulares', 'Envío de trámites a operaciones'] },
   { n: 'Cliente nuevo', color: '#2E7D4F', dias: 30, campos: SG_CAMPOS,
     check: ['Oferta firmada', 'Carta de aceptación', 'Solicitud del seguro según aseguradora', 'Carga masiva', 'KYC jurídico de Garrett con actividad comercial', 'Personería jurídica (máx. 1 mes de emitida)', 'Certificación de accionistas / beneficiario final', 'Cédula del representante legal', 'Respaldo de ingresos', 'Tarjetas de enrolamiento o inclusión', 'Consentimiento de datos (titulares y dependientes)', 'Registro de proveedores (si aplica)'] },
+  { n: 'Riesgos del Trabajo', color: '#B5541F', dias: 30, campos: ['Comentarios adicionales', 'Correos de contacto'],
+    check: ['Aseguradora notifica el listado de vencimiento / Corte de RT realizado', 'Se solicita el reporte de siniestralidad', 'Se revisa tarifa de renovación, suma asegurada calculada', 'Se sale a mercado (opcional)', 'Se le entrega al cliente CP y se notifica a operaciones para cobro', 'Se da apertura al proceso de revisión liquidación', 'Se renueva en GEV'] },
   { n: 'General', color: '#7A4FB5', dias: 0, campos: [], check: [] },
 ];
 const SG = { ready: false, loading: false, bg: false, err: '', lp: {}, items: [], notas: [], tipos: null, cfgId: null, f: { q: '', tipo: '', resp: '', est: 'abiertos', group: 'mes' }, d: null, dirty: false, t: null, notaEdit: null, remEdit: null, nx: null };
@@ -3541,12 +3543,12 @@ const sgId = () => Math.random().toString(36).slice(2, 9);
 const SG_IN = i => { const f = i.fields, j = (v, d) => { try { const x = JSON.parse(v || 'null'); return x ?? d; } catch (e) { return d; } };
   return { id: +i.id, titulo: f.Title || '', tipo: f.Tipo || 'General', cid: f.ClienteId ? +f.ClienteId : null, cliente: f.Cliente || '', pol: f.PolizaId ? +f.PolizaId : null, estado: f.Estado || 'No iniciado', prio: f.Prioridad || 'Media',
     ini: rdDay(f.Inicio), vence: rdDay(f.Vence), resp: lc(f.Responsable), respNombre: f.ResponsableNombre || '', ejec: f.Ejecutivo || '', aseg: f.Aseguradora || '', corr: f.Corredor || '',
-    tags: j(f.Etiquetas, []), check: j(f.Checklist, []), info: j(f.Info, {}), notas: f.Notas || '', rems: j(f.Recordatorios, []), sit: f.Situacion || 'Activo',
+    tags: j(f.Etiquetas, []), check: j(f.Checklist, []), info: j(f.Info, {}), notas: f.Notas || '', rems: j(f.Recordatorios, []), sit: f.Situacion || 'Activo', origen: f.Origen || '',
     creado: Date.parse(i.createdDateTime), by: i.createdBy?.user?.displayName || '', modified: Date.parse(i.lastModifiedDateTime), modBy: i.lastModifiedBy?.user?.displayName || '' }; };
 const SG_OUT = s => ({ Title: s.titulo, Tipo: s.tipo, ClienteId: s.cid || null, Cliente: s.cliente || '', PolizaId: s.pol || null, Estado: s.estado, Prioridad: s.prio, Inicio: isoDay(s.ini), Vence: isoDay(s.vence),
   Responsable: s.resp || '', ResponsableNombre: s.respNombre || '', Ejecutivo: s.ejec || '', Aseguradora: s.aseg || '', Corredor: s.corr || '', Etiquetas: JSON.stringify(s.tags || []),
-  Checklist: JSON.stringify(s.check || []), Info: JSON.stringify(s.info || {}), Notas: s.notas || '', Recordatorios: JSON.stringify(s.rems || []), Situacion: s.sit || 'Activo' });
-const SGN_IN = i => { const f = i.fields; return { id: +i.id, sid: +f.SeguimientoId || 0, texto: f.Texto || '', autor: f.Autor || i.createdBy?.user?.displayName || '', correo: lc(f.AutorCorreo), estado: f.Estado || 'Activo', at: Date.parse(i.createdDateTime), mod: Date.parse(i.lastModifiedDateTime) }; };
+  Checklist: JSON.stringify(s.check || []), Info: JSON.stringify(s.info || {}), Notas: s.notas || '', Recordatorios: JSON.stringify(s.rems || []), Situacion: s.sit || 'Activo', Origen: s.origen || '' });
+const SGN_IN = i => { const f = i.fields; return { id: +i.id, sid: +f.SeguimientoId || 0, texto: f.Texto || '', autor: f.Autor || i.createdBy?.user?.displayName || '', correo: lc(f.AutorCorreo), estado: f.Estado || 'Activo', at: Date.parse(f.Fecha) || Date.parse(i.createdDateTime), cre: Date.parse(i.createdDateTime), mod: Date.parse(i.lastModifiedDateTime) }; };
 
 /* ---------- conexión y carga ---------- */
 SG.connect = async function () {
@@ -3721,7 +3723,7 @@ function sgDetail() {
    </div><div>
     <section class="box"><h2>Notas de seguimiento</h2><textarea id="sg_nota" rows="3" placeholder="¿Qué pasó? Ej.: Se reciben cartas de aceptación de renovación, se remite al INS"></textarea>
      <div style="display:flex;justify-content:flex-end;margin:8px 0 14px"><button class="btn primary sm" data-sg="notaAdd">Agregar nota</button></div>
-     ${notas.map(n => `<div class="sgnote"><div class="small"><b>${esc(n.autor)}</b> <span class="muted">${fmtD(n.at)} ${fmtT(n.at)}${n.mod - n.at > 60e3 ? ' · editada' : ''}</span>${n.correo === myMail() && SG.notaEdit !== n.id ? ` <button class="lnk" data-sg="notaEdit" data-id="${n.id}">Editar</button> · <button class="lnk red" data-sg="notaDel" data-id="${n.id}">Retirar</button>` : ''}</div>
+     ${notas.map(n => `<div class="sgnote"><div class="small"><b>${esc(n.autor)}</b> <span class="muted">${fmtD(n.at)} ${fmtT(n.at)}${n.mod - (n.cre || n.at) > 60e3 ? ' · editada' : ''}</span>${n.correo === myMail() && SG.notaEdit !== n.id ? ` <button class="lnk" data-sg="notaEdit" data-id="${n.id}">Editar</button> · <button class="lnk red" data-sg="notaDel" data-id="${n.id}">Retirar</button>` : ''}</div>
       ${SG.notaEdit === n.id ? `<textarea id="sg_notaE" rows="3" style="margin-top:6px">${esc(n.texto)}</textarea><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn sm" data-sg="notaCancel">Cancelar</button><button class="btn primary sm" data-sg="notaSave" data-id="${n.id}">Guardar</button></div>` : `<p>${esc(n.texto)}</p>`}</div>`).join('') || '<p class="small muted">Todavía no hay notas de seguimiento.</p>'}</section>
     ${sgRemsHTML()}
    </div></div>
@@ -3831,7 +3833,9 @@ function viewSgTipos() {
    <div class="info">Cada tipo trae su checklist y sus campos de información al crear un seguimiento nuevo. Cambiar una plantilla no toca los seguimientos que ya existen.</div>
    <div class="mcgrid">${sgTipos().map((t, i) => `<div class="mccard" style="border-left:5px solid ${t.color}"><h3>${esc(t.n)}</h3><p class="small muted" style="margin:0">${t.check.length} pasos · ${t.campos.length} campos${t.dias ? ` · empieza ${t.dias} días antes de vencer` : ''} · ${usos(t.n)} en uso</p>
      <ol class="small" style="margin:4px 0 0;padding-left:20px">${t.check.slice(0, 5).map(c => `<li>${esc(c)}</li>`).join('')}${t.check.length > 5 ? `<li class="muted">y ${t.check.length - 5} más…</li>` : ''}</ol>
-     <div class="mcact"><button class="btn sm" data-sg="tipoEdit" data-i="${i}">Editar</button></div></div>`).join('')}</div>`;
+     <div class="mcact"><button class="btn sm" data-sg="tipoEdit" data-i="${i}">Editar</button></div></div>`).join('')}</div>
+   ${V.admin ? `<section class="box" style="margin-top:18px"><h2>Importar el tablero de Planner</h2><p class="small muted" style="margin-top:0">Pasa las tarjetas de «Renovaciones 2027» (archivo planner_renovaciones.json, en la carpeta EB) con su checklist, notas y el chat como notas de seguimiento. Si lo importas otra vez, solo agrega las que falten.</p>
+    <label class="btn sm">Escoger archivo e importar<input type="file" accept=".json,application/json" id="sg_pl_file" hidden></label><div id="sg_imp" style="margin-top:10px"></div></section>` : ''}`;
 }
 function sgTipoForm(i) {
   const t = i >= 0 ? sgTipos()[i] : { n: '', color: '#1F5FAD', dias: 0, campos: [], check: [] }; SG.nx = { i };
@@ -3874,8 +3878,8 @@ document.addEventListener('click', async e => {
     case 'ckTpl': sgTipo(s.tipo).check.forEach(x => { if (!s.check.find(c => c.t === x)) s.check.push({ id: sgId(), t: x, ok: false }); }); sgSaveSoon(); sgDraw(); break;
     case 'campoAdd': { const v = $('#sg_campo').value.trim(); if (!v) break; s.info = s.info || {}; if (!(v in s.info)) s.info[v] = ''; sgSaveSoon(); sgDraw(); break; }
     case 'notaAdd': { const v = $('#sg_nota').value.trim(); if (!v) { toast('Escribe la nota.'); break; } el.disabled = true;
-      try { const f = { Title: s.titulo.slice(0, 200), SeguimientoId: s.id, Texto: v, Autor: G.me?.displayName || '', AutorCorreo: myMail(), Estado: 'Activo' };
-        const r = await gx('POST', `${SG.lp.sgn}/items`, { fields: f }); SG.notas.push({ id: +r.id, sid: s.id, texto: v, autor: f.Autor, correo: myMail(), estado: 'Activo', at: Date.now(), mod: Date.now() }); sgDraw(); toast('Nota agregada.'); }
+      try { const f = { Title: s.titulo.slice(0, 200), SeguimientoId: s.id, Texto: v, Autor: G.me?.displayName || '', AutorCorreo: myMail(), Estado: 'Activo', Fecha: new Date().toISOString() };
+        const r = await gx('POST', `${SG.lp.sgn}/items`, { fields: f }); SG.notas.push({ id: +r.id, sid: s.id, texto: v, autor: f.Autor, correo: myMail(), estado: 'Activo', at: Date.now(), cre: Date.now(), mod: Date.now() }); sgDraw(); toast('Nota agregada.'); }
       catch (x) { el.disabled = false; toast('No se pudo guardar la nota: ' + errMsg(x), 7000); } break; }
     case 'notaEdit': SG.notaEdit = id; sgDraw(); break;
     case 'notaCancel': SG.notaEdit = null; sgDraw(); break;
@@ -3903,6 +3907,73 @@ document.addEventListener('click', async e => {
       tipos.splice(k, 1); try { await sgTiposSave(tipos); closeDrawer(); render(); } catch (x) { toast('No se pudo: ' + errMsg(x)); } break; }
   }
 });
+
+/* ---------- importar el tablero de Planner (planner_renovaciones.json) ---------- */
+const SG_PL_CORR = { garrett: 'GARRETT', stephanie: 'STEPHANIE', beatriz: 'BEATRIZ', karla: 'KARLA', internacional: 'INTERNACIONAL', wtw: 'WTW' };
+const SG_PL_ASEG = { ins: 'INS', assa: 'ASSA', palig: 'PALIG', bmi: 'BMI', mapfre: 'Mapfre', ebs: 'EBS', adisa: 'ADISA', is: 'IS' };
+const SG_PL_TAGS = ['renovada', 'riesgos del trabajo', 'eap', 'cancelada'];
+const SG_PL_EST = { 'in progress': 'En progreso', 'not started': 'No iniciado', completed: 'Completado' };
+const SG_PL_PRIO = { urgent: 'Urgente', important: 'Importante', medium: 'Media', low: 'Baja' };
+const sgPlDay = s => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s || ''); return m ? `${m[3]}-${m[1]}-${m[2]}` : ''; };
+const sgUserByName = n => { const k = ctNorm(n); return k ? S.users.find(u => ctNorm(u.nombre) === k) : null; };
+function sgPlClient(nm) {
+  const k = ctNorm(nm.replace(/\b(viajero|vida|gm|rt|ebs|autoadministrado|regional|cr)\b/gi, '').replace(/^eap\s+/i, ''));
+  if (!k) return null;
+  return S.clients.find(c => ctNorm(c.nombre) === k) || S.clients.find(c => { const n = ctNorm(c.nombre); return n.length > 3 && (n.startsWith(k) || k.startsWith(n)); }) || null;
+}
+function sgPlMap(P, r) {
+  const [nm, labels, creado, asig, est, prio, , ini, due, li, bits, notes] = r;
+  const L = String(labels || '').split(',').map(x => x.trim()).filter(Boolean);
+  let corr = '', aseg = '', ejec = ''; const tags = [];
+  L.forEach(l => { const k = lc(l); if (SG_PL_CORR[k] && !corr) corr = SG_PL_CORR[k]; else if (SG_PL_ASEG[k] && !aseg) aseg = SG_PL_ASEG[k]; else if (SG_PL_TAGS.includes(k)) tags.push(l); else if (!ejec) ejec = l; else tags.push(l); });
+  const rt = L.some(l => lc(l) === 'riesgos del trabajo'), list = P.lists[li] || [];
+  const check = list.map((t, i) => ({ id: sgId(), t: t.trim(), ok: bits[i] === '1' }));
+  const info = {}, extra = [];
+  String(notes || '').split('\n').forEach(l => { const m = /^([^:]{3,40}):\s*(.*)$/.exec(l.trim()); if (m && SG_CAMPOS.includes(m[1].trim())) info[m[1].trim()] = m[2].trim(); else if (l.trim()) extra.push(l.trim()); });
+  const c = sgPlClient(nm), pol = c && CT.ready ? (CT.pol.filter(p => p.cid === c.id && p.estado === 'Activa').find(p => lc(p.aseguradora) === lc(aseg)) || null) : null;
+  const ru = asig ? sgUserByName(asig) : null, [cf, cb] = String(creado || '').split('|');
+  const tipo = rt ? 'Riesgos del Trabajo' : 'Renovación', t = sgTipo(tipo);
+  t.campos.forEach(k => { if (!(k in info)) info[k] = ''; });
+  return { id: null, titulo: nm, tipo, cid: c ? c.id : null, cliente: c ? c.nombre : '', pol: pol ? pol.id : null,
+    estado: SG_PL_EST[lc(est)] || 'No iniciado', prio: SG_PL_PRIO[lc(prio)] || 'Media', ini: sgPlDay(ini), vence: sgPlDay(due),
+    resp: ru ? ru.correo : '', respNombre: ru ? ru.nombre : (asig || ''), ejec, aseg, corr, tags, check, info,
+    notas: [extra.join('\n'), cb ? `Creado en Planner por ${cb}${cf ? ' (' + cf + ')' : ''}.` : ''].filter(Boolean).join('\n\n'), rems: [], sit: 'Activo', origen: 'Planner: ' + nm };
+}
+async function sgBatch(jobs, say, label) {   // jobs: [{url, fields, key}] → devuelve {key: id}
+  const out = {}, total = jobs.length; let ok = 0;
+  for (let tries = 0; jobs.length && tries < 5; tries++) {
+    const retry = [];
+    for (let i = 0; i < jobs.length; i += 20) {
+      const part = jobs.slice(i, i + 20);
+      const r = await gx('POST', '/$batch', { requests: part.map((j, n) => ({ id: String(n + 1), method: 'POST', url: j.url, headers: { 'Content-Type': 'application/json' }, body: { fields: noNulls(j.fields) } })) });
+      (r?.responses || []).forEach(x => { const j = part[+x.id - 1]; if (x.status < 300) { ok++; out[j.key] = +x.body?.id; } else retry.push(j); });
+      say(`<p class="muted">${label}… ${ok} de ${total}</p>`);
+    }
+    jobs = retry; if (jobs.length) await new Promise(res => setTimeout(res, 4000 * (tries + 1)));
+  }
+  return { out, fail: jobs.length };
+}
+async function sgPlImport(file) {
+  const box = $('#sg_imp'), say = h => { if (box) box.innerHTML = h; };
+  let P; try { P = JSON.parse(await file.text()); } catch (e) { return say('<p class="err">Ese archivo no se pudo leer. Escoge planner_renovaciones.json.</p>'); }
+  if (!P || !Array.isArray(P.t) || !Array.isArray(P.lists)) return say('<p class="err">Ese no es el archivo del tablero de Planner (planner_renovaciones.json).</p>');
+  const ya = new Set(SG.items.filter(s => s.origen).map(s => s.origen)), rows = P.t.filter(r => !ya.has('Planner: ' + r[0]));
+  if (!rows.length) return say('<p class="ok-t">Todas las tarjetas de ese archivo ya estaban importadas.</p>');
+  if (!await ask('¿Importar el tablero de Planner?', `Se crean ${rows.length} seguimientos${ya.size ? ` (se saltan ${P.t.length - rows.length} que ya estaban)` : ''} con su checklist, información y ${rows.reduce((s, r) => s + r[12].length, 0)} notas de seguimiento del chat.`, 'Importar')) return;
+  V.busy = true;
+  try {
+    const segs = rows.map(r => sgPlMap(P, r));
+    const a = await sgBatch(segs.map((s, i) => ({ url: `${SG.lp.seg}/items`, fields: SG_OUT(s), key: i })), say, 'Creando seguimientos');
+    const notas = []; rows.forEach((r, i) => { const sid = a.out[i]; if (!sid) return; r[12].forEach((c, j) => { const u = sgUserByName(c[0]);
+      notas.push({ url: `${SG.lp.sgn}/items`, key: `${i}-${j}`, fields: { Title: r[0].slice(0, 200), SeguimientoId: sid, Texto: c[2], Autor: c[0], AutorCorreo: u ? u.correo : '', Estado: 'Activo', Fecha: new Date(c[1]).toISOString() } }); }); });
+    const b = notas.length ? await sgBatch(notas, say, 'Pasando las notas de seguimiento') : { fail: 0 };
+    await SG.load(); modCache.save('sg', { lp: SG.lp, items: SG.items, notas: SG.notas, tipos: SG.tipos, cfgId: SG.cfgId });
+    V.busy = false; render();
+    const sinCli = segs.filter(s => !s.cid).length;
+    toast(a.fail || b.fail ? `Se importó casi todo: faltaron ${a.fail} seguimientos y ${b.fail} notas. Vuelve a importar el archivo: solo agrega lo que falta.` : `Listo: ${segs.length} seguimientos y ${notas.length} notas de Planner.${sinCli ? ` ${sinCli} no se pudieron unir a un cliente de la lista; puedes escogerlo en cada uno.` : ''}`, 10000);
+  } catch (e) { V.busy = false; say(`<p class="err">No se pudo importar: ${esc(errMsg(e))}</p>`); }
+}
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'sg_pl_file' && t.files?.[0]) { sgPlImport(t.files[0]); t.value = ''; } });
 
 function detectRole() {
   const u = S.users.find(x => x.activo && x.correo === myMail());
