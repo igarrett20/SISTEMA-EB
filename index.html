@@ -228,6 +228,10 @@ td .scorebar{display:inline-block;width:110px;vertical-align:middle;margin-right
 .sggrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:16px}.sggrid .box{margin-bottom:16px}
 .sgck{display:grid;grid-template-columns:22px minmax(0,1fr) 140px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.sgck input[type=text]{border-color:transparent;background:transparent;padding:6px}.sgck input[type=text]:focus{border-color:var(--line);background:#fff}
 .sgck.ok input[type=text]{text-decoration:line-through;color:var(--muted)}.sgck input[type=checkbox]{width:18px;height:18px}
+.sgkpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:4px}.sgkpi{display:flex;flex-direction:column;gap:2px;margin:0}.sgkpi b{font-size:28px;line-height:1.1}.sgkpi span{font-size:13px;color:var(--muted)}
+.sghoy{border-left:4px solid var(--c);padding:8px 0 8px 12px;margin-bottom:12px}.sghoy-t{display:flex;flex-direction:column;align-items:flex-start;text-align:left;color:inherit;text-decoration:none}.sghoy ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.sghoy li{display:flex;align-items:center;gap:8px;font-size:14px}.sghoy li span:nth-child(2){flex:1}.sgok{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);background:#fff;cursor:pointer;color:var(--muted);flex:none}.sgok:hover{border-color:#2E7D4F;color:#2E7D4F;background:#EAF5EE}
+.sgline{all:unset;box-sizing:border-box;display:flex;gap:12px;width:100%;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}.sgline b{min-width:78px;font-size:13px}.sgline:hover{background:var(--sunk)}
 .sgnote{border-left:3px solid var(--brand);padding:6px 0 6px 12px;margin-bottom:10px}.sgnote p{margin:4px 0 0;white-space:pre-wrap}
 @media (max-width:860px){.sggrid{grid-template-columns:1fr}.sgck{grid-template-columns:22px minmax(0,1fr) auto}.sgck input[type=date]{grid-column:2}.sgcol{flex-basis:260px}}
 .mcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px}
@@ -397,7 +401,7 @@ const SCHEMA = {
   act: { Tipo: txt, Inicio: dTime, Fin: dTime, TodoElDia: bool, Lugar: txt, Descripcion: multi, Prioridad: txt, Estado: txt, Recordatorios: multi,
     EnOutlook: bool, Teams: bool, Invitados: multi, OutlookId: multi, OutlookLink: multi, TeamsLink: multi, Ejecutivo: txt, EjecutivoNombre: txt, Completado: dTime, Cliente: txt },
   cli: { Activo: bool },
-  usr: { Correo: txt, Rol: txt, Color: txt, Activo: bool, Clientes: multi, Permisos: txt },
+  usr: { Correo: txt, Rol: txt, Color: txt, Activo: bool, Clientes: multi, Permisos: txt, Seguimientos: bool },
   his: { Accion: txt, ActividadId: num0, Detalle: multi, Correo: txt, Nombre: txt },
 };
 SCHEMA.com = { ...SCHEMA.act, Para: multi };
@@ -451,8 +455,8 @@ const A_OUT = (a, key = a.lst || 'act') => pick(key, { Para: JSON.stringify(a.pa
   Cliente: a.cliente || '', Lugar: a.lugar, Descripcion: a.desc, Prioridad: a.prio, Estado: a.estado, Recordatorios: JSON.stringify(a.rems), EnOutlook: a.outlook, Teams: a.teams,
   Invitados: a.invitados, OutlookId: a.oid, OutlookLink: a.olink, TeamsLink: a.tlink, Ejecutivo: a.ejec, EjecutivoNombre: a.ejecNombre,
   Completado: a.completado ? new Date(a.completado).toISOString() : null });
-const U_IN = i => { const f = i.fields; return { id: +i.id, nombre: f.Title || '', correo: lc(f.Correo), rol: f.Rol || 'Ejecutivo', color: f.Color || '', activo: f.Activo !== false, clientes: jparse(f.Clientes).map(String), permisos: f.Permisos || '' }; };
-const U_OUT = u => pick('usr', { Title: u.nombre, Correo: u.correo, Rol: u.rol, Color: u.color, Activo: u.activo, Clientes: JSON.stringify(u.clientes || []), Permisos: u.permisos || '' });
+const U_IN = i => { const f = i.fields; return { id: +i.id, nombre: f.Title || '', correo: lc(f.Correo), rol: f.Rol || 'Ejecutivo', color: f.Color || '', activo: f.Activo !== false, clientes: jparse(f.Clientes).map(String), permisos: f.Permisos || '', seg: f.Seguimientos === true }; };
+const U_OUT = u => pick('usr', { Title: u.nombre, Correo: u.correo, Rol: u.rol, Color: u.color, Activo: u.activo, Clientes: JSON.stringify(u.clientes || []), Permisos: u.permisos || '', Seguimientos: !!u.seg });
 
 async function reload() {
   const [a, u, c, m] = await Promise.all([allItems('act'), allItems('usr'), allItems('cli'), allItems('com')]);
@@ -769,13 +773,13 @@ function tabsFor() {
   if (V.mod === 'onepage') return [['stmenu', 'Siniestralidad'], ['ophist', 'One pages'], ['sttri', 'Siniestralidad trimestral']];
   if (V.mod === 'estados') return [['estados', 'Estados EB']];
   if (V.mod === 'clientes') return isGestor() ? [['catalogo', 'Clientes'], ['asignar', 'Por ejecutivo']] : [['miscli', 'Mis clientes']];
-  if (V.mod === 'seguimientos') return [['sg_board', 'Tablero'], ['sg_list', 'Lista'], ['sg_tipos', 'Tipos y plantillas']];
+  if (V.mod === 'seguimientos') return [['sg_hoy', 'Hoy'], ['sg_board', 'Tablero'], ['sg_list', 'Lista'], ['sg_tipos', 'Tipos y plantillas']];
   if (V.mod === 'admin') return [['accesos', 'Accesos']];
   return [];
 }
 function modStat(m) {
   if (m === 'cartera') return CT.ready ? `${activas().length} pólizas · ${money0(ctTotals(activas()).prima)} de prima` : 'Pólizas, renovaciones y pipeline';
-  if (m === 'seguimientos') { if (!SG.ready) return 'Renovaciones y seguimientos'; const ab = sgAct().filter(s => s.estado !== 'Completado'), v = ab.filter(s => s.vence && daysTo(s.vence) < 0).length; return `${ab.length} abierto${ab.length === 1 ? '' : 's'}${v ? ` · ${v} vencido${v === 1 ? '' : 's'}` : ''}`; }
+  if (m === 'seguimientos') { if (!SG.ready) return 'Renovaciones y seguimientos'; const ag = sgAgenda(), t = ag.rows.filter(r => r.late.length || r.today.length).length; return `${ag.open.length} abierto${ag.open.length === 1 ? '' : 's'}${t ? ` · ${t} con pasos para hoy o atrasados` : ' · al día'}`; }
   if (m === 'estados') return EST.items ? `${EST.items.length} movimientos de Beneficios` : 'Ingresos, gastos y utilidad';
   if (m === 'onepage') return OP.ready ? `${OP.items.filter(x => x.estado !== 'Retirado').length} hechos · ${opEligible().length} clientes listos` : 'Reportes en PDF';
   if (m === 'clientes' && !isGestor()) return `${allowedClients().length} cliente${allowedClients().length === 1 ? '' : 's'} asignado${allowedClients().length === 1 ? '' : 's'}`;
@@ -805,14 +809,14 @@ function viewMenu() {
     <span class="mf"><em>${modStat(m)}</em><span class="go">Abrir <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></span></button>`).join('')}</div>
   <p class="small muted" style="text-align:center;margin-top:18px">Versión ${APP_VER}</p>`;
 }
-const APP_VER = '16/12/2026 b';
+const APP_VER = '16/12/2026 d';
 function render() {
   renderHeader();
   if (V.mod === 'estados' && V.tab === 'estados' && document.getElementById('estFrame')?.dataset.on) return;   // no recargar el dashboard (se perderían los filtros)
   if (!V.mod) { view().innerHTML = V.mods.length ? viewMenu() : ''; saveCacheSoon(); return; }
   const tabs = tabsFor();
   if (!tabs.find(t => t[0] === V.tab)) V.tab = tabs[0][0];
-  const body = { agenda: viewAgenda, lista: viewLista, equipo: viewEquipo, clientes: () => cliPageHTML('t'), accesos: viewAccesos, asignar: viewAsignar, ophist: viewOpHist, sttri: viewStTri, stmenu: viewStMenu, sg_board: viewSgBoard, sg_list: viewSgList, sg_tipos: viewSgTipos, estados: viewEstados, ct_res: viewCtRes, ct_car: viewCtCar, ct_ren: viewCtRen, ct_mov: viewCtMov, ct_opo: viewCtOpo, ct_per: viewCtPer, ct_eje: viewCtEje, catalogo: () => cliPageHTML('t'), miscli: viewMisCli }[V.tab]();
+  const body = { agenda: viewAgenda, lista: viewLista, equipo: viewEquipo, clientes: () => cliPageHTML('t'), accesos: viewAccesos, asignar: viewAsignar, ophist: viewOpHist, sttri: viewStTri, stmenu: viewStMenu, sg_hoy: viewSgHoy, sg_board: viewSgBoard, sg_list: viewSgList, sg_tipos: viewSgTipos, estados: viewEstados, ct_res: viewCtRes, ct_car: viewCtCar, ct_ren: viewCtRen, ct_mov: viewCtMov, ct_opo: viewCtOpo, ct_per: viewCtPer, ct_eje: viewCtEje, catalogo: () => cliPageHTML('t'), miscli: viewMisCli }[V.tab]();
   const sub = V.mod === 'onepage' && V.tab !== 'stmenu';   // Siniestralidad: menú propio con dos tarjetas
   const crumb = V.mods.length > 1 || sub ? `<div class="crumb">${V.mods.length > 1 ? '<button class="lnk" data-act="menu">← Menú</button>' : ''}${sub ? `<button class="lnk" data-act="tab" data-k="stmenu">${V.mods.length > 1 ? '' : '← '}${MODS[V.mod].n}</button><span>${esc(tabs.find(t => t[0] === V.tab)[1])}</span>` : `<span>${MODS[V.mod].n}</span>`}</div>` : '';
   const shown = V.mod === 'onepage' ? (sub ? tabs.filter(t => t[0] !== 'stmenu') : []) : tabs;
@@ -924,15 +928,16 @@ function viewAccesos() {
   if (V.issues.length) h += `<div class="err" style="font-size:14px"><strong>Pendientes de configuración:</strong><ul style="margin:6px 0 0;padding-left:20px">${V.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
   h += `<div class="info">Aquí decides quién entra a la agenda y qué clientes puede escoger cada ejecutivo. Al guardar, la página le da (o le quita) los permisos en SharePoint sola.<ul>
     <li><b>Ejecutivo:</b> ve su calendario, sus one pages y «Mis clientes» (con logo), solo de los clientes que le asignes.</li>
-    <li><b>Jefatura:</b> ve los calendarios de todos y en Admin escoge qué clientes ve cada ejecutivo (no puede agregar ni quitar personas).</li></ul></div>`;
+    <li><b>Jefatura:</b> ve los calendarios de todos y en Admin escoge qué clientes ve cada ejecutivo (no puede agregar ni quitar personas).</li>
+    <li><b>Acceso a Seguimientos:</b> casilla aparte en cada persona. Quien la tenga ve el módulo Seguimientos con todos los seguimientos y puede editarlos.</li></ul></div>`;
   if (!S.users.length) return h + '<p class="empty">Todavía no hay nadie.</p>';
   const bad = S.users.filter(u => u.activo && u.permisos && !u.permisos.startsWith('ok'));
   h += `<div class="sec" style="margin-top:28px"><h2>Herramientas</h2></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">
     <button class="btn sm" data-act="permsAll">Volver a dar permisos a todos</button><button class="btn sm" data-act="remCheck">Probar recordatorios</button></div>
     <p class="small muted" style="margin-top:0">«Volver a dar permisos» sirve cuando se agrega una lista nueva o algo quedó en «Revisar». «Probar recordatorios» te manda un correo de prueba con la misma técnica que usan los recordatorios.</p>`;
   if (bad.length) h += `<p class="err">A ${bad.map(u => esc(u.nombre)).join(', ')} no se le pudieron dar los permisos en SharePoint. Ábrelo y dale Guardar para intentar de nuevo.</p>`;
-  h += `<div class="tbl"><table><thead><tr><th>Nombre</th><th>Rol</th><th>Clientes</th><th>Permisos</th><th>Estado</th></tr></thead><tbody>${S.users.map(u => `<tr class="click" data-act="editUser" data-id="${u.id}">
-    <td><span class="dotc" style="--c:${u.color}"></span><strong>${esc(u.nombre)}</strong><p>${esc(u.correo)}</p></td><td>${esc(u.rol)}</td><td>${cliSummary(u)}</td><td>${permPill(u)}</td>
+  h += `<div class="tbl"><table><thead><tr><th>Nombre</th><th>Rol</th><th>Clientes</th><th>Seguimientos</th><th>Permisos</th><th>Estado</th></tr></thead><tbody>${S.users.map(u => `<tr class="click" data-act="editUser" data-id="${u.id}">
+    <td><span class="dotc" style="--c:${u.color}"></span><strong>${esc(u.nombre)}</strong><p>${esc(u.correo)}</p></td><td>${esc(u.rol)}</td><td>${cliSummary(u)}</td><td>${u.seg ? '<span class="pill ok">Sí</span>' : '<span class="muted">—</span>'}</td><td>${permPill(u)}</td>
     <td>${u.activo ? '<span class="pill ok">Activo</span>' : '<span class="pill off">Inactivo</span>'}</td></tr>`).join('')}</tbody></table></div>`;
   return h;
 }
@@ -950,6 +955,7 @@ function userForm(u) {
       <label class="chk" style="margin:4px 0"><input type="checkbox" id="u_all" ${all ? 'checked' : ''}> Todos los clientes (también los que se agreguen después)</label>
       <div id="u_pick" class="${all ? 'hide' : ''}"><input type="search" id="u_q" placeholder="Buscar cliente…" autocomplete="off">
         <div class="ulist" id="u_list"></div><div class="small" style="display:flex;gap:12px;flex-wrap:wrap"><span class="muted" id="u_cnt"></span><button type="button" class="lnk" data-act="uVis">Marcar los que se ven</button><button type="button" class="lnk" data-act="uNone">Quitar todos</button></div></div></div>
+    <label class="chk" style="margin-bottom:12px"><input type="checkbox" id="u_seg" ${x.seg ? 'checked' : ''}> Acceso a Seguimientos (renovaciones: ve y edita todos los seguimientos)</label>
     ${u ? `<label class="chk"><input type="checkbox" id="u_a" ${x.activo ? 'checked' : ''}> Activo (si lo desactivas ya no entra y se le quitan los permisos; sus actividades se quedan)</label>` : ''}
   </div><footer><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="saveUser" data-id="${u ? u.id : ''}">Guardar</button></footer>`);
   $('#u_r').onchange = e => $('#cliSec').classList.toggle('hide', e.target.value !== 'Ejecutivo');
@@ -995,12 +1001,13 @@ async function applyPerms(u) {
     if (!G.lp[key] && !extra) continue;
     try { await ensureUnique(key); } catch (e) { if (extra && e.status === 404) continue; throw e; }   // listas de módulos que pueden no existir todavía   // las listas de One pages pueden no existir todavía
     try { await spFull('DELETE', `${listApi(key)}/roleassignments/getbyprincipalid(${pid})`); } catch (e) { if (e.status === 401 || e.status === 403) throw e; }
-    if (map && map[key]) await spFull('POST', `${listApi(key)}/roleassignments/addroleassignment(principalid=${pid},roledefid=${await roleId(map[key])})`);
+    const lvl = SG_LISTS[key] ? (u.activo && u.seg ? 3 : 0) : (map && map[key]);   // Seguimientos: solo quien tiene la casilla
+    if (lvl) await spFull('POST', `${listApi(key)}/roleassignments/addroleassignment(principalid=${pid},roledefid=${await roleId(lvl)})`);
   }
 }
 async function saveUser(btn) {
   const id = +btn.dataset.id || null, old = id ? S.users.find(u => u.id === id) : null;
-  const u = { nombre: $('#u_n').value.trim(), correo: lc($('#u_c').value), rol: $('#u_r').value, color: V.f.color, activo: $('#u_a') ? $('#u_a').checked : true, permisos: old?.permisos || '' };
+  const u = { nombre: $('#u_n').value.trim(), correo: lc($('#u_c').value), rol: $('#u_r').value, color: V.f.color, activo: $('#u_a') ? $('#u_a').checked : true, permisos: old?.permisos || '', seg: !!$('#u_seg')?.checked };
   u.clientes = u.rol === 'Ejecutivo' ? ($('#u_all').checked ? ['*'] : [...V.f.sel].sort()) : [];
   const err = m => { $('#ferr').textContent = m; $('#drawer .body').scrollTop = 0; };
   if (!u.nombre) return err('Escribe el nombre.');
@@ -3529,11 +3536,11 @@ const SG_EST = ['No iniciado', 'En progreso', 'Completado'];
 const SG_CAMPOS = ['Forma de pago', 'Cambios en beneficios', 'Cambios en primas', 'Particularidades de facturación', 'Comentarios adicionales', 'Correos de contacto', 'Trámite SISEG'];
 const SG_TIPOS_DEF = [
   { n: 'Renovación', color: '#0E6375', dias: 105, campos: SG_CAMPOS,
-    check: ['Envío de correo inicial al cliente', 'Envío de la propuesta de la aseguradora actual', 'Presentación al cliente primer acercamiento', 'Segunda presentación del cliente', 'Cliente firma propuesta', 'Renovado en GEV', 'Recepción condiciones particulares', 'Envío de trámites a operaciones'] },
+    check: ['Envío de correo inicial al cliente', 'Envío de la propuesta de la aseguradora actual', 'Presentación al cliente primer acercamiento', 'Segunda presentación del cliente', 'Cliente firma propuesta', 'Renovado en GEV', 'Recepción condiciones particulares', 'Envío de trámites a operaciones'], plazos: [105, 75, 68, 37, 30, 21, 7, 0] },
   { n: 'Cliente nuevo', color: '#2E7D4F', dias: 30, campos: SG_CAMPOS,
-    check: ['Oferta firmada', 'Carta de aceptación', 'Solicitud del seguro según aseguradora', 'Carga masiva', 'KYC jurídico de Garrett con actividad comercial', 'Personería jurídica (máx. 1 mes de emitida)', 'Certificación de accionistas / beneficiario final', 'Cédula del representante legal', 'Respaldo de ingresos', 'Tarjetas de enrolamiento o inclusión', 'Consentimiento de datos (titulares y dependientes)', 'Registro de proveedores (si aplica)'] },
+    check: ['Oferta firmada', 'Carta de aceptación', 'Solicitud del seguro según aseguradora', 'Carga masiva', 'KYC jurídico de Garrett con actividad comercial', 'Personería jurídica (máx. 1 mes de emitida)', 'Certificación de accionistas / beneficiario final', 'Cédula del representante legal', 'Respaldo de ingresos', 'Tarjetas de enrolamiento o inclusión', 'Consentimiento de datos (titulares y dependientes)', 'Registro de proveedores (si aplica)'], plazos: [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15] },
   { n: 'Riesgos del Trabajo', color: '#B5541F', dias: 30, campos: ['Comentarios adicionales', 'Correos de contacto'],
-    check: ['Aseguradora notifica el listado de vencimiento / Corte de RT realizado', 'Se solicita el reporte de siniestralidad', 'Se revisa tarifa de renovación, suma asegurada calculada', 'Se sale a mercado (opcional)', 'Se le entrega al cliente CP y se notifica a operaciones para cobro', 'Se da apertura al proceso de revisión liquidación', 'Se renueva en GEV'] },
+    check: ['Aseguradora notifica el listado de vencimiento / Corte de RT realizado', 'Se solicita el reporte de siniestralidad', 'Se revisa tarifa de renovación, suma asegurada calculada', 'Se sale a mercado (opcional)', 'Se le entrega al cliente CP y se notifica a operaciones para cobro', 'Se da apertura al proceso de revisión liquidación', 'Se renueva en GEV'], plazos: [30, 28, 21, 21, 7, 0, 0] },
   { n: 'General', color: '#7A4FB5', dias: 0, campos: [], check: [] },
 ];
 const SG = { ready: false, loading: false, bg: false, err: '', lp: {}, items: [], notas: [], tipos: null, cfgId: null, f: { q: '', tipo: '', resp: '', est: 'abiertos', group: 'mes' }, d: null, dirty: false, t: null, notaEdit: null, remEdit: null, nx: null };
@@ -3712,10 +3719,10 @@ function sgDetail() {
      <input id="sg_tag" list="sg_tagl" placeholder="Nueva etiqueta (ej.: Renovada)" style="max-width:220px"><datalist id="sg_tagl">${todasTags.map(e => `<option value="${esc(e)}">`).join('')}</datalist><button class="btn sm" data-sg="tagAdd">Agregar</button></div></div></section>
    <div class="sggrid"><div>
     <section class="box"><h2>Checklist <span class="muted small">${p.d} de ${p.n}</span></h2>${p.n ? `<div class="scorebar" style="margin:-4px 0 10px"><i style="width:${p.d / p.n * 100}%"></i></div>` : ''}
-     ${(s.check || []).map((c, i) => `<div class="sgck ${c.ok ? 'ok' : ''}"><input type="checkbox" data-sck="${i}" ${c.ok ? 'checked' : ''} aria-label="Hecho"><div><input type="text" data-sct="${i}" value="${esc(c.t)}">${c.ok && c.por ? `<div class="small muted">Hecho por ${esc(c.por)} · ${fmtD(c.at)}</div>` : ''}</div>
+     ${(s.check || []).map((c, i) => `<div class="sgck ${c.ok ? 'ok' : ''}"><input type="checkbox" data-sck="${i}" ${c.ok ? 'checked' : ''} aria-label="Hecho"><div><input type="text" data-sct="${i}" value="${esc(c.t)}">${c.ok && c.por ? `<div class="small muted">Hecho por ${esc(c.por)} · ${fmtD(c.at)}</div>` : ''}${!c.ok && !c.f && sgStepDue(s, c, i) ? `<div class="small ${sgStepDue(s, c, i) < K(Date.now()) ? 'bad-t' : 'muted'}">Según el protocolo: ${sgFecha(sgStepDue(s, c, i))}</div>` : ''}</div>
       <input type="date" data-scf="${i}" value="${esc(c.f || '')}" title="Fecha límite (opcional)"><span style="white-space:nowrap"><button class="lnk" data-sg="ckUp" data-i="${i}" aria-label="Subir">↑</button> <button class="lnk" data-sg="ckDown" data-i="${i}" aria-label="Bajar">↓</button> <button class="lnk red" data-sg="ckDel" data-i="${i}" aria-label="Quitar">✕</button></span></div>`).join('') || '<p class="small muted">Sin pasos todavía.</p>'}
      <div style="display:flex;gap:8px;margin-top:10px"><input id="sg_ck" placeholder="Agregar un paso…" style="flex:1"><button class="btn sm" data-sg="ckAdd">Agregar</button></div>
-     ${t.check.some(x => !(s.check || []).find(c => c.t === x)) ? `<p style="margin:8px 0 0"><button class="lnk" data-sg="ckTpl">Agregar los pasos que faltan de la plantilla «${esc(t.n)}»</button></p>` : ''}</section>
+     ${t.check.some(x => !(s.check || []).find(c => ctNorm(c.t) === ctNorm(x))) ? `<p style="margin:8px 0 0"><button class="lnk" data-sg="ckTpl">Agregar los pasos que faltan de la plantilla «${esc(t.n)}»</button></p>` : ''}</section>
     <section class="box"><h2>Información${campos.length ? ' de ' + esc(s.tipo.toLowerCase()) : ''}</h2>
      ${campos.map(k => `<label class="f"><span>${esc(k)}</span><textarea rows="2" data-si="${esc(k)}">${esc((s.info || {})[k] || '')}</textarea></label>`).join('') || '<p class="small muted">Este tipo no tiene campos. Puedes agregar los que necesites.</p>'}
      <div style="display:flex;gap:8px"><input id="sg_campo" placeholder="Nuevo campo (ej.: Fecha efectiva de los cambios)" style="flex:1"><button class="btn sm" data-sg="campoAdd">Agregar campo</button></div></section>
@@ -3842,7 +3849,7 @@ function sgTipoForm(i) {
   openDrawer(`<header><div><div class="small muted">Tipos y plantillas</div><h2>${i >= 0 ? esc(t.n) : 'Nuevo tipo'}</h2></div><button class="lnk" data-act="close">Cerrar</button></header><div class="body"><p class="err" id="ferr"></p>
    <div class="two"><label class="f"><span>Nombre</span><input id="tp_n" value="${esc(t.n)}" ${i >= 0 ? 'disabled' : ''}></label><label class="f"><span>Color</span><input type="color" id="tp_c" value="${esc(t.color)}" style="height:40px"></label></div>
    <label class="f"><span>Empieza cuántos días antes de vencer (para la fecha de inicio sugerida)</span><input type="number" min="0" id="tp_d" value="${esc(t.dias || 0)}"></label>
-   <label class="f"><span>Checklist (un paso por línea)</span><textarea id="tp_k" rows="10">${esc(t.check.join('\n'))}</textarea></label>
+   <label class="f"><span>Checklist (un paso por línea; al final, con | , los días antes de vencer en que debe estar listo. Ej.: Cliente firma propuesta | 30)</span><textarea id="tp_k" rows="10">${esc(t.check.map((x, j) => (t.plazos || [])[j] !== undefined && (t.plazos || [])[j] !== null ? `${x} | ${t.plazos[j]}` : x).join('\n'))}</textarea></label>
    <label class="f"><span>Campos de información (uno por línea)</span><textarea id="tp_f" rows="6">${esc(t.campos.join('\n'))}</textarea></label>
   </div><footer>${i >= 0 && !sgAct().some(s => s.tipo === t.n) && sgTipos().length > 1 ? '<button class="lnk red" data-sg="tipoDel" style="margin-right:auto">Quitar tipo</button>' : ''}<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-sg="tipoSave">Guardar</button></footer>`);
 }
@@ -3851,7 +3858,7 @@ function sgTipoForm(i) {
 document.addEventListener('input', e => {
   const k = e.target.dataset?.sgf; if (!k) return;
   if (k === 'q') { SG.f.q = e.target.value; const pos = e.target.selectionStart; render(); const el = document.querySelector('[data-sgf="q"]'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (x) {} } return; }
-  SG.f[k] = e.target.value; render();
+  SG.f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; render();
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
@@ -3868,6 +3875,7 @@ document.addEventListener('click', async e => {
     case 'create': sgCreate(el); break;
     case 'fromPol': { const p = CT.pol.find(q => q.id === id); if (!p) break; el.disabled = true; await sgCreate(null, { tipo: 'Renovación', cid: p.cid, pol: p.id, titulo: (p.cliente || p.nombre).toUpperCase(), vence: p.renov }); break; }
     case 'open': sgOpen(id); break;
+    case 'hoyOk': sgHoyOk(el); break;
     case 'close': sgClose(); break;
     case 'tagAdd': { const v = $('#sg_tag').value.trim(); if (!v || s.tags.includes(v)) break; s.tags.push(v); sgSaveSoon(); sgDraw(); break; }
     case 'tagDel': s.tags.splice(i, 1); sgSaveSoon(); sgDraw(); break;
@@ -3875,7 +3883,7 @@ document.addEventListener('click', async e => {
     case 'ckDel': if (!await ask('¿Quitar este paso del checklist?', s.check[i].t, 'Quitar', true)) break; s.check.splice(i, 1); sgSaveSoon(); sgDraw(); break;
     case 'ckUp': if (i > 0) { [s.check[i - 1], s.check[i]] = [s.check[i], s.check[i - 1]]; sgSaveSoon(); sgDraw(); } break;
     case 'ckDown': if (i < s.check.length - 1) { [s.check[i + 1], s.check[i]] = [s.check[i], s.check[i + 1]]; sgSaveSoon(); sgDraw(); } break;
-    case 'ckTpl': sgTipo(s.tipo).check.forEach(x => { if (!s.check.find(c => c.t === x)) s.check.push({ id: sgId(), t: x, ok: false }); }); sgSaveSoon(); sgDraw(); break;
+    case 'ckTpl': sgTipo(s.tipo).check.forEach(x => { if (!s.check.find(c => ctNorm(c.t) === ctNorm(x))) s.check.push({ id: sgId(), t: x, ok: false }); }); sgSaveSoon(); sgDraw(); break;
     case 'campoAdd': { const v = $('#sg_campo').value.trim(); if (!v) break; s.info = s.info || {}; if (!(v in s.info)) s.info[v] = ''; sgSaveSoon(); sgDraw(); break; }
     case 'notaAdd': { const v = $('#sg_nota').value.trim(); if (!v) { toast('Escribe la nota.'); break; } el.disabled = true;
       try { const f = { Title: s.titulo.slice(0, 200), SeguimientoId: s.id, Texto: v, Autor: G.me?.displayName || '', AutorCorreo: myMail(), Estado: 'Activo', Fecha: new Date().toISOString() };
@@ -3898,7 +3906,7 @@ document.addEventListener('click', async e => {
     case 'tipoNew': sgTipoForm(-1); break;
     case 'tipoEdit': sgTipoForm(i); break;
     case 'tipoSave': { const k = SG.nx.i, lines = v => v.split('\n').map(x => x.trim()).filter(Boolean), tipos = JSON.parse(JSON.stringify(sgTipos()));
-      const o = { n: k >= 0 ? tipos[k].n : $('#tp_n').value.trim(), color: $('#tp_c').value, dias: num($('#tp_d').value), check: lines($('#tp_k').value), campos: lines($('#tp_f').value) };
+      const o = { n: k >= 0 ? tipos[k].n : $('#tp_n').value.trim(), color: $('#tp_c').value, dias: num($('#tp_d').value), check: lines($('#tp_k').value).map(x => x.replace(/\s*\|\s*-?\d+\s*$/, '')), plazos: lines($('#tp_k').value).map(x => { const m = /\|\s*(-?\d+)\s*$/.exec(x); return m ? +m[1] : null; }), campos: lines($('#tp_f').value) };
       if (!o.n) { $('#ferr').textContent = 'Escribe el nombre.'; break; }
       if (k < 0 && tipos.some(x => lc(x.n) === lc(o.n))) { $('#ferr').textContent = 'Ya existe un tipo con ese nombre.'; break; }
       if (k >= 0) tipos[k] = o; else tipos.push(o);
@@ -3907,6 +3915,61 @@ document.addEventListener('click', async e => {
       tipos.splice(k, 1); try { await sgTiposSave(tipos); closeDrawer(); render(); } catch (x) { toast('No se pudo: ' + errMsg(x)); } break; }
   }
 });
+
+/* ---------- Hoy: qué toca hacer, según el checklist, los plazos del protocolo y las notas ---------- */
+const sgPlazo = (s, c, i) => {   // días antes del vencimiento (negativo = después) en que debería estar hecho el paso
+  const t = sgTipo(s.tipo), pl = t.plazos || [], k = ctNorm(c.t), j = t.check.findIndex(x => ctNorm(x) === k);
+  if (j >= 0 && pl[j] !== undefined && pl[j] !== null) return pl[j];
+  if ((s.check || []).length === t.check.length && pl[i] !== undefined && pl[i] !== null) return pl[i];
+  return null;
+};
+const sgStepDue = (s, c, i) => { if (c.f) return c.f; const p = sgPlazo(s, c, i); return s.vence && p !== null ? addD(s.vence, -p) : ''; };
+const sgLastMove = s => Math.max(0, ...SG.notas.filter(n => n.sid === s.id && n.estado !== 'Retirado').map(n => n.at), ...(s.check || []).filter(c => c.ok && c.at).map(c => c.at), s.creado || 0);
+function sgAgenda() {
+  const hoy = K(Date.now()), sem = addD(hoy, 7), mine = SG.f.mine && myMail();
+  const open = sgAct().filter(s => s.estado !== 'Completado' && (!mine || s.resp === myMail()));
+  const rows = open.map(s => {
+    const pend = (s.check || []).map((c, i) => ({ c, i, due: sgStepDue(s, c, i) })).filter(x => !x.c.ok);
+    const late = pend.filter(x => x.due && x.due < hoy), today = pend.filter(x => x.due === hoy), week = pend.filter(x => x.due && x.due > hoy && x.due <= sem);
+    return { s, pend, late, today, week, next: pend[0] || null, last: sgLastMove(s) };
+  });
+  return { hoy, open, rows };
+}
+function sgStepRow(r, list, kind) {
+  const s = r.s, more = list.length > 3 ? `<span class="small muted">y ${list.length - 3} paso${list.length - 3 === 1 ? '' : 's'} más</span>` : '';
+  return `<div class="sghoy" style="--c:${sgTipo(s.tipo).color}"><button class="lnk sghoy-t" data-sg="open" data-id="${s.id}"><strong>${esc(s.titulo)}</strong><span class="small muted">${esc([s.aseg, s.ejec, s.vence ? 'vence ' + sgFecha(s.vence) : ''].filter(Boolean).join(' · '))}</span></button>
+   <ul>${list.slice(0, 3).map(x => { const d = daysTo(x.due);
+     return `<li><button class="sgok" data-sg="hoyOk" data-id="${s.id}" data-i="${x.i}" title="Marcar como hecho" aria-label="Marcar como hecho">✓</button><span>${esc(x.c.t)}</span><span class="pill ${kind === 'late' ? 'bad' : kind === 'today' ? 'pend' : 'off'}">${kind === 'late' ? `Atrasado ${-d} día${d === -1 ? '' : 's'}` : kind === 'today' ? 'Hoy' : sgFecha(x.due)}</span></li>`; }).join('')}</ul>${more}</div>`;
+}
+function viewSgHoy() {
+  const g = sgGate('Hoy'); if (g) return g;
+  const { hoy, open, rows } = sgAgenda(), now = Date.now(), fin = sod(now) + DAY;
+  const urg = rows.filter(r => r.late.length || r.today.length).sort((a, b) => (a.late[0]?.due || a.today[0]?.due).localeCompare(b.late[0]?.due || b.today[0]?.due));
+  const week = rows.filter(r => !r.late.length && !r.today.length && r.week.length).sort((a, b) => a.week[0].due.localeCompare(b.week[0].due));
+  const rems = sgAct().flatMap(s => (s.rems || []).filter(x => x.at >= sod(now) && x.at < fin).map(x => ({ s, x }))).sort((a, b) => a.x.at - b.x.at);
+  const quietos = rows.filter(r => (r.s.ini && r.s.ini <= hoy || (r.s.check || []).some(c => c.ok)) && now - r.last > 15 * DAY).sort((a, b) => a.last - b.last);
+  const pronto = rows.filter(r => r.s.vence && daysTo(r.s.vence) >= 0 && daysTo(r.s.vence) <= 30).sort((a, b) => a.s.vence.localeCompare(b.s.vence));
+  const nLate = rows.reduce((n, r) => n + r.late.length, 0), nHoy = rows.reduce((n, r) => n + r.today.length, 0);
+  const tile = (n, l, c) => `<div class="box sgkpi"><b style="color:${c}">${n}</b><span>${l}</span></div>`;
+  const d = new Date(), f = `${DOWL[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
+  return `<div class="bar-row"><h1>Hoy · ${esc(cap(f))}</h1>${syncTxt()}<label class="chk"><input type="checkbox" data-sgf="mine" ${SG.f.mine ? 'checked' : ''}> Solo los míos</label><button class="btn primary" data-sg="new">+ Nuevo seguimiento</button></div>
+   <div class="sgkpis">${tile(nLate, `paso${nLate === 1 ? '' : 's'} atrasado${nLate === 1 ? '' : 's'}`, '#C0392B')}${tile(nHoy, 'para hoy', '#B7791F')}${tile(week.length, 'seguimientos con pasos esta semana', '#1F5FAD')}${tile(pronto.length, 'renuevan en 30 días', '#0E6375')}${tile(quietos.length, 'sin movimiento en 15 días', '#66737C')}</div>
+   <div class="sggrid"><div>
+    <section class="box"><h2>Te toca hoy <span class="muted small">${urg.length}</span></h2>${urg.map(r => sgStepRow(r, [...r.late, ...r.today], r.late.length ? 'late' : 'today')).join('') || '<p class="small muted">Nada atrasado ni para hoy. ¡Al día!</p>'}</section>
+    <section class="box"><h2>Esta semana <span class="muted small">${week.length}</span></h2>${week.map(r => sgStepRow(r, r.week, 'week')).join('') || '<p class="small muted">No hay pasos para los próximos 7 días.</p>'}</section>
+   </div><div>
+    <section class="box"><h2>Recordatorios de hoy</h2>${rems.map(({ s, x }) => `<button class="sgline" data-sg="open" data-id="${s.id}"><b>${fmtT(x.at)}</b><span>${esc(x.txt || 'Recordatorio')}<br><span class="small muted">${esc(s.titulo)}</span></span></button>`).join('') || '<p class="small muted">No hay recordatorios para hoy.</p>'}</section>
+    <section class="box"><h2>Renuevan en 30 días</h2>${pronto.map(r => { const p = sgProg(r.s); return `<button class="sgline" data-sg="open" data-id="${r.s.id}"><b>${sgFecha(r.s.vence)}</b><span>${esc(r.s.titulo)}<br>${p.n ? `<span class="scorebar" style="display:inline-block;width:120px;vertical-align:middle"><i style="width:${p.d / p.n * 100}%"></i></span> <span class="small muted">${p.d}/${p.n}</span>` : ''}</span></button>`; }).join('') || '<p class="small muted">Ninguno.</p>'}</section>
+    <section class="box"><h2>Sin movimiento <span class="muted small">15 días o más sin notas ni pasos</span></h2>${quietos.slice(0, 12).map(r => `<button class="sgline" data-sg="open" data-id="${r.s.id}"><b>${r.last ? `${Math.floor((now - r.last) / DAY)} d` : '—'}</b><span>${esc(r.s.titulo)}<br><span class="small muted">${r.next ? 'Sigue: ' + esc(r.next.c.t) : ''}</span></span></button>`).join('') || '<p class="small muted">Todo con movimiento reciente.</p>'}${quietos.length > 12 ? `<p class="small muted">y ${quietos.length - 12} más</p>` : ''}</section>
+   </div></div>
+   <p class="small muted">Las fechas de cada paso salen del protocolo de renovación (días antes del vencimiento, se cambian en Tipos y plantillas) o de la fecha que le pongas al paso.</p>`;
+}
+async function sgHoyOk(btn) {
+  const s = SG.items.find(x => x.id === +btn.dataset.id), c = s && s.check[+btn.dataset.i]; if (!c) return;
+  btn.disabled = true; c.ok = true; c.por = G.me?.displayName || ''; c.at = Date.now(); if (s.estado === 'No iniciado') s.estado = 'En progreso';
+  try { await gx('PATCH', `${SG.lp.seg}/items/${s.id}/fields`, { Checklist: JSON.stringify(s.check), Estado: s.estado }); s.modified = Date.now(); render(); toast(`Hecho: ${c.t}`); }
+  catch (e) { c.ok = false; c.por = ''; c.at = null; btn.disabled = false; toast('No se pudo guardar: ' + errMsg(e)); }
+}
 
 /* ---------- importar el tablero de Planner (planner_renovaciones.json) ---------- */
 const SG_PL_CORR = { garrett: 'GARRETT', stephanie: 'STEPHANIE', beatriz: 'BEATRIZ', karla: 'KARLA', internacional: 'INTERNACIONAL', wtw: 'WTW' };
@@ -3981,7 +4044,7 @@ function detectRole() {
   if (u) V.mods.push('agenda');   // ejecutivos y jefatura tienen su propia agenda
   if (u && u.rol === 'Ejecutivo' && !V.admin) V.mods.push('onepage', 'clientes');   // ejecutivos: sus one pages y sus clientes
   if ((u && u.rol === 'Jefatura') || V.admin) V.mods.push('revision', 'cartera', 'estados', 'onepage', 'clientes');   // Anthony y administradores
-  if (V.admin) V.mods.push('seguimientos');   // seguimientos: por ahora solo administradores
+  if (V.admin || (u && u.seg)) V.mods.push('seguimientos');   // seguimientos: administradores y quien tenga la casilla en Accesos
   if (V.admin) V.mods.push('admin');   // personas y permisos: solo administradores del sitio
   if (!V.mods.includes(V.mod)) V.mod = V.mods.length === 1 ? V.mods[0] : null;
   V.role = V.mod === 'agenda' ? 'ejec' : V.mod === 'revision' ? 'jefe' : null;
